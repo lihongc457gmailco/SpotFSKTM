@@ -36,11 +36,18 @@ const zones = [
   { name: 'Embun Cafe', floor: 'Cafe seating, FCSIT campus', x: 228, y: 112, labelAbove: true, capacity: 28, bars: [18, 26, 57, 100, 88, 67, 58, 40, 31, 20] },
 ]
 const defaultZone = zones.findIndex(zone => zone.name === 'Foyer A')
-type Update = { zone: number; level: Level; time: number; note?: string }
+type Result = 'Verified' | 'Unverified' | 'Pending' | 'Check-in'
+type Update = { zone: number; level: Level; time: number; note?: string; result?: Result }
+const earned = (u: Update) => !u.result || u.result === 'Verified' ? 20 : u.result === 'Check-in' ? 5 : 0
+const verified = (u: Update) => !u.result || u.result === 'Verified'
+const amenities = [['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Quiet'],['Wi-Fi','Quiet'],['Wi-Fi','Group discussion']]
+const filters = ['All','Low crowd','Quiet','Group discussion','Has power sockets']
+const field = 'mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 py-2 text-sm'
+const secondary = 'min-h-11 rounded-xl border border-edge bg-panel px-3 py-2 text-sm font-bold text-lavender'
 const minutesAgo = (n: number) => Date.now() - n * 60_000
 const initialSpots: Update[] = [
   { zone: 0, level: 'Moderate', time: minutesAgo(4) }, { zone: 1, level: 'Crowded', time: minutesAgo(7) },
-  { zone: 2, level: 'Low', time: minutesAgo(9) }, { zone: 3, level: 'Low', time: minutesAgo(2) },
+  { zone: 2, level: 'Low', time: minutesAgo(30) }, { zone: 3, level: 'Low', time: minutesAgo(2) },
   { zone: 4, level: 'Moderate', time: minutesAgo(6) },
 ]
 const initialHistory: Update[] = [
@@ -56,7 +63,7 @@ const routes = [
   { id: 'leaderboard', label: 'Leaderboard', icon: 'trophy' }, { id: 'badges', label: 'Badges', icon: 'medal' },
   { id: 'history', label: 'Your Update History', icon: 'history' }, { id: 'settings', label: 'Settings', icon: 'settings' },
 ] as const
-type Page = typeof routes[number]['id']
+type Page = typeof routes[number]['id'] | 'notifications' | 'trends'
 const quick = [
   { ...routes[2], action: 'View Leaderboard', text: <>Leader<wbr />board</> },
   { ...routes[3], action: 'View Badges', text: 'Badges' },
@@ -71,7 +78,7 @@ function Status({ level }: { level: Level }) {
   return <span className="inline-flex items-center gap-1.5 rounded-full border border-current/20 bg-black/15 px-2.5 py-1 text-xs font-bold" style={{ color: colors[level] }}><span className="size-1.5 rounded-full bg-current" />{level}</span>
 }
 
-function CampusMap({ spots, selected, onSelect, full = false }: { spots: Update[]; selected: number | null; onSelect: (n: number) => void; full?: boolean }) {
+function CampusMap({ spots, selected, onSelect, full = false, matches = zones.map((_,i) => i) }: { spots: Update[]; selected: number | null; onSelect: (n: number) => void; full?: boolean; matches?: number[] }) {
   return <div className={`relative isolate overflow-hidden bg-[#d0c5f4] ${full ? 'h-[clamp(315px,48dvh,470px)]' : 'aspect-[380/270]'}`}>
     <svg preserveAspectRatio="none" viewBox="0 0 310 380" className="absolute inset-0 size-full" aria-hidden="true">
       <path d="M53 25c3 36 0 81-6 108-7 32-22 61-22 91 0 66 51 102 114 109 48 6 92 4 146 0M148 131l-9 201m47-237 18 53c7 19 17 23 30 31 9 6 12 21 15 44 3 31 4 72 8 110" fill="none" stroke="#afa4d6" strokeWidth="9" strokeLinecap="round" />
@@ -88,7 +95,7 @@ function CampusMap({ spots, selected, onSelect, full = false }: { spots: Update[
       </g>
     </svg>
     <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/50 bg-[#ebe1fb] px-2.5 py-1 text-xs font-extrabold text-[#4c336e]">FSKTM CAMPUS</div>
-    {zones.map((zone, i) => <button key={zone.name} type="button" aria-label={`${zone.name}, ${spots[i].level} crowd`} aria-pressed={selected === i} onClick={() => onSelect(i)} className={`group absolute flex min-h-11 min-w-11 -translate-x-1/2 items-center gap-0.5 rounded-xl focus-visible:z-10 focus-visible:outline-[#291646] ${zone.labelAbove ? 'mt-3 -translate-y-full flex-col-reverse justify-start' : '-mt-3 flex-col justify-start'} ${selected === i ? 'z-10' : ''}`} style={{ left: `${zone.x / 310 * 100}%`, top: `${zone.y / 380 * 100}%` }}>
+    {zones.map((zone, i) => <button key={zone.name} type="button" aria-label={`${zone.name}, ${spots[i].level} crowd`} aria-pressed={selected === i} disabled={!matches.includes(i)} onClick={() => onSelect(i)} className={`group absolute flex min-h-11 min-w-11 -translate-x-1/2 items-center gap-0.5 rounded-xl focus-visible:z-10 focus-visible:outline-[#291646] ${zone.labelAbove ? 'mt-3 -translate-y-full flex-col-reverse justify-start' : '-mt-3 flex-col justify-start'} ${selected === i ? 'z-10' : ''}`} style={{ left: `${zone.x / 310 * 100}%`, top: `${zone.y / 380 * 100}%`, opacity: matches.includes(i) ? 1 : 0.25 }}>
       <span className={`grid size-6 shrink-0 place-items-center rounded-full border border-[#402968] text-[#262037] shadow-sm transition-transform group-hover:scale-110 ${selected === i ? 'ring-2 ring-white' : ''}`} style={{ background: colors[spots[i].level] }}><Icon name="pin" size={15} /></span>
       <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs leading-4 font-extrabold shadow-sm ${zone.name === 'Foyer B' ? '-translate-x-3' : ''} ${selected === i ? 'bg-[#402568] text-white' : 'bg-[#f6efff] text-[#321b51]'}`}>{zone.name}</span>
     </button>)}
@@ -99,7 +106,7 @@ function Legend() {
   return <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-edge bg-panel px-2 py-3">{levels.map(level => <span key={level} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted"><span className="size-2 rounded-full" style={{ background: colors[level] }} />{level}</span>)}</div>
 }
 
-function SpotDetail({ spot, close, open }: { spot: Update; close: () => void; open: () => void }) {
+function SpotDetail({ spot, close, open, trends, subscribed, toggle }: { spot: Update; close: () => void; open: () => void; trends: () => void; subscribed: boolean; toggle: () => void }) {
   const zone = zones[spot.zone], percent = occupancy[spot.level]
   const peak = 9 + zone.bars.indexOf(Math.max(...zone.bars))
   return <section className="rounded-[22px] border border-[#8a71ca] bg-[#5b3fa8] p-4 text-white">
@@ -108,7 +115,7 @@ function SpotDetail({ spot, close, open }: { spot: Update; close: () => void; op
     <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/30" role="progressbar" aria-label="Current occupancy" aria-valuenow={percent}><div className="h-full rounded-full" style={{ width: `${percent}%`, background: colors[spot.level] }} /></div>
     <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm"><b>~{zone.capacity - Math.round(zone.capacity * percent / 100)} seats available</b><span>{relative(spot.time) === 'Just now' ? 'Updated just now' : `Updated ${relative(spot.time)}`}</span></div>
     <div className="mt-4 rounded-xl bg-[#422c80] p-3"><p className="text-sm font-bold">Typical occupancy by hour</p><div className="mt-2 flex h-12 items-end gap-1.5" role="img" aria-label={`Historical occupancy from 9am to 6pm; peak at ${peak % 12 || 12}${peak >= 12 ? 'pm' : 'am'}`} >{zone.bars.map((bar, i) => <div key={i} className={`flex-1 rounded-t ${bar === Math.max(...zone.bars) ? 'bg-[#ffd080]' : 'bg-[#c9b8f5]'}`} style={{ height: `${bar}%` }} />)}</div><div className="mt-1 flex justify-between text-xs font-bold text-[#efebff]"><span>9am</span><span>12pm</span><span>3pm</span><span>6pm</span></div></div>
-    <button className={`${primary} mt-4`} onClick={open}><Icon name="plus" size={19} />Update This Spot</button>
+    <p className="mt-3 text-sm font-bold">Capacity: {zone.capacity} seats</p><div className="mt-2 flex flex-wrap gap-2">{amenities[spot.zone].map(a => <span key={a} className="rounded-full bg-black/20 px-2 py-1 text-xs">{a}</span>)}</div><label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={subscribed} onChange={toggle} />Notify me when available</label><button className={`${secondary} mt-3 w-full`} onClick={trends}>View trends</button><button className={`${primary} mt-4`} onClick={open}><Icon name="plus" size={19} />Update This Spot</button>
   </section>
 }
 
@@ -133,15 +140,15 @@ function Leaderboard({ ranking }: { ranking: (typeof students[number] & { self?:
       return <div key={s.name} className={`flex flex-col items-center gap-2 rounded-[18px] border px-2 text-center ${i === 0 ? 'border-[#9880d3] bg-[#5b3fa8] pt-4 pb-5' : 'border-edge bg-panel py-3'}`}><span className={`text-xs font-extrabold ${i === 0 ? 'text-[#ffe0a0]' : 'text-lavender'}`}>{['01 / 1ST','02 / 2ND','03 / 3RD'][i]}</span><Avatar {...s} /><div><p className="text-sm leading-tight font-bold">{s.name}</p><p className="mt-1 text-sm text-[#e4d8ff]">{s.points} pts</p></div></div>
     })}</div>
     <h2 className="mb-2 text-base font-extrabold">All rankings</h2>
-    <ol className="space-y-2">{ranking.map((s, i) => <li key={s.name} className={`flex items-center gap-3 rounded-[15px] border px-3 py-2.5 ${s.self ? 'border-[#9e84db] bg-[#362854]' : 'border-edge bg-panel'}`}><span className="w-5 shrink-0 text-sm font-bold text-muted">{i + 1}</span><Avatar {...s} /><span className="min-w-0 flex-1 text-sm font-bold">{s.self ? 'You – Yee Wing' : s.name}</span><span className="shrink-0 text-sm font-extrabold text-lavender">{s.points} pts</span></li>)}</ol>
+    <ol className="space-y-2">{ranking.map((s, i) => <li key={s.name} className={`flex items-center gap-3 rounded-[15px] border px-3 py-2.5 ${s.self ? 'border-[#9e84db] bg-[#362854]' : 'border-edge bg-panel'}`}><span className="w-5 shrink-0 text-sm font-bold text-muted">{i + 1}</span><Avatar {...s} /><span className="min-w-0 flex-1 text-sm font-bold">{s.self ? 'You – '+s.name : s.name}</span><span className="shrink-0 text-sm font-extrabold text-lavender">{s.points} pts</span></li>)}</ol>
   </>
 }
 
 function Badges({ history, points }: { history: Update[]; points: number }) {
   const badges: { name: string; desc: string; icon: IconName; count: number; target: number }[] = [
     { name: 'First Check-In', desc: 'Submit your first update.', icon: 'pin', count: history.length, target: 1 },
-    { name: 'Peak Hour Scout', desc: 'Report 3 crowded spots.', icon: 'bolt', count: history.filter(x => x.level === 'Crowded').length, target: 3 },
-    { name: 'AI Verifier', desc: 'Verify 5 photo updates.', icon: 'spark', count: history.length, target: 5 },
+    { name: 'Peak Hour Scout', desc: 'Report 3 crowded spots.', icon: 'bolt', count: history.filter(x => x.level === 'Crowded' && (verified(x) || x.result === 'Check-in')).length, target: 3 },
+    { name: 'AI Verifier', desc: 'Verify 5 photo updates.', icon: 'spark', count: history.filter(verified).length, target: 5 },
     { name: 'Top Contributor', desc: 'Reach 400 contribution points.', icon: 'trophy', count: points, target: 400 },
   ]
   return <div className="grid grid-cols-2 gap-3">{badges.map(b => {
@@ -151,21 +158,22 @@ function Badges({ history, points }: { history: Update[]; points: number }) {
 }
 
 function History({ history }: { history: Update[] }) {
-  return <ol className="space-y-3">{history.map((row, i) => <li key={`${row.time}-${i}`} className={`${panel} p-4`}><div className="flex items-start justify-between gap-2"><div className="flex items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#302642] text-lavender"><Icon name="pin" size={18} /></span><div><h2 className="text-sm font-extrabold">{zones[row.zone].name}</h2><time className="text-sm text-muted" dateTime={new Date(row.time).toISOString()}>{relative(row.time)}</time></div></div><span className="shrink-0 text-sm font-extrabold text-lavender">+20 pts</span></div><div className="mt-3 flex flex-wrap items-center gap-2"><Status level={row.level} /><span className="flex items-center gap-1 rounded-full bg-[#312647] px-2.5 py-1 text-xs font-bold text-lavender"><Icon name="check" size={13} />AI verified</span></div>{row.note && <p className="mt-2 break-words text-sm text-muted">{row.note}</p>}</li>)}</ol>
+  return <ol className="space-y-3">{history.map((row, i) => <li key={`${row.time}-${i}`} className={`${panel} p-4`}><div className="flex items-start justify-between gap-2"><div className="flex items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#302642] text-lavender"><Icon name="pin" size={18} /></span><div><h2 className="text-sm font-extrabold">{zones[row.zone].name}</h2><time className="text-sm text-muted" dateTime={new Date(row.time).toISOString()}>{relative(row.time)}</time></div></div><span className="shrink-0 text-sm font-extrabold text-lavender">{earned(row) ? "+" : ""}{earned(row)} pts</span></div><div className="mt-3 flex flex-wrap items-center gap-2"><Status level={row.level} /><span className="flex items-center gap-1 rounded-full bg-[#312647] px-2.5 py-1 text-xs font-bold text-lavender"><Icon name={verified(row) ? "check" : "clock"} size={13} />{row.result === "Check-in" ? "Check-in · +5 pts" : row.result === "Unverified" ? "Unverified · 0 pts" : row.result === "Pending" ? "Pending" : "AI verified"}</span></div>{row.note && <p className="mt-2 break-words text-sm text-muted">{row.note}</p>}</li>)}</ol>
 }
 
-function Settings({ points, count, prefs, toggle }: { points: number; count: number; prefs: boolean[]; toggle: (n: number) => void }) {
+function Settings({ points, count, prefs, toggle, name }: { points: number; count: number; prefs: boolean[]; toggle: (n: number) => void; name: string }) {
   const settings = [{ name: 'Push-prompt notifications', desc: 'Remind me to update a study spot.', icon: 'bell' }, { name: 'Privacy & face blurring', desc: 'Prefer blurring faces in photos.', icon: 'shield' }] as const
-  return <><section className={`${panel} p-4`}><div className="flex items-center gap-3"><Avatar {...me} big /><div><h2 className="text-xl font-extrabold">{me.name}</h2><span className="mt-1 inline-block rounded-full bg-[#34274b] px-2 py-1 text-xs font-bold text-lavender">FCSIT Student</span></div></div><dl className="mt-4 grid grid-cols-2 gap-2">{[[points, 'Total points'], [count, 'Verified uploads']].map(([value,label]) => <div key={label} className="rounded-xl bg-[#2b233a] p-3"><dd className="text-xl font-extrabold text-lavender">{value}</dd><dt className="text-sm text-muted">{label}</dt></div>)}</dl></section><h2 className="mt-6 mb-2 font-extrabold">Preferences</h2><div className={`${panel} divide-y divide-edge`}>{settings.map((item, i) => <div key={item.name} className="flex items-center gap-3 p-3"><span className="text-lavender"><Icon name={item.icon} size={19} /></span><div className="min-w-0 flex-1"><p className="text-sm font-bold">{item.name}</p><p className="mt-0.5 text-sm text-muted">{item.desc}</p></div><button type="button" role="switch" aria-label={item.name} aria-checked={prefs[i]} onClick={() => toggle(i)} className="group grid min-h-11 w-12 shrink-0 place-items-center rounded-full"><span className={`relative h-6 w-11 rounded-full transition-colors ${prefs[i] ? 'bg-lavender' : 'bg-[#5a5265]'}`}><span className={`absolute top-1 left-1 size-4 rounded-full transition-transform ${prefs[i] ? 'translate-x-5 bg-[#2f204b]' : 'bg-white'}`} /></span></button></div>)}</div><p className="mt-3 text-sm text-muted">Demo preferences apply only to this session.</p></>
+  return <><section className={`${panel} p-4`}><div className="flex items-center gap-3"><Avatar {...me} big /><div><h2 className="text-xl font-extrabold">{name}</h2><span className="mt-1 inline-block rounded-full bg-[#34274b] px-2 py-1 text-xs font-bold text-lavender">FCSIT Student</span></div></div><dl className="mt-4 grid grid-cols-2 gap-2">{[[points, 'Total points'], [count, 'Verified uploads']].map(([value,label]) => <div key={label} className="rounded-xl bg-[#2b233a] p-3"><dd className="text-xl font-extrabold text-lavender">{value}</dd><dt className="text-sm text-muted">{label}</dt></div>)}</dl></section><h2 className="mt-6 mb-2 font-extrabold">Preferences</h2><div className={`${panel} divide-y divide-edge`}>{settings.map((item, i) => <div key={item.name} className="flex items-center gap-3 p-3"><span className="text-lavender"><Icon name={item.icon} size={19} /></span><div className="min-w-0 flex-1"><p className="text-sm font-bold">{item.name}</p><p className="mt-0.5 text-sm text-muted">{item.desc}</p></div><button type="button" role="switch" aria-label={item.name} aria-checked={prefs[i]} onClick={() => toggle(i)} className="group grid min-h-11 w-12 shrink-0 place-items-center rounded-full"><span className={`relative h-6 w-11 rounded-full transition-colors ${prefs[i] ? 'bg-lavender' : 'bg-[#5a5265]'}`}><span className={`absolute top-1 left-1 size-4 rounded-full transition-transform ${prefs[i] ? 'translate-x-5 bg-[#2f204b]' : 'bg-white'}`} /></span></button></div>)}</div><p className="mt-3 text-sm text-muted">Demo preferences apply only to this session.</p></>
 }
 
-function SubmitDialog({ initialZone, initialLevel, onClose, onCommit }: { initialZone: number; initialLevel: Level; onClose: () => void; onCommit: (update: Update) => void }) {
+function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, consent, grant }: { initialZone: number; initialLevel: Level; onClose: () => void; onCommit: (update: Update) => void; outage: boolean; consent: boolean; grant: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const objectUrl = useRef<string | null>(null)
   const timer = useRef<number | null>(null)
   const [zone, setZone] = useState(initialZone), [level, setLevel] = useState<Level>(initialLevel)
   const [note, setNote] = useState('')
+  const [result,setResult] = useState<Result>('Verified'), [unrelated,setUnrelated] = useState(false), [consentAction,setConsentAction] = useState<'device'|'sample'|'unrelated'|null>(null), [agree,setAgree] = useState(false)
   const [photo, setPhoto] = useState<{ url: string; name: string } | null>(null)
   const [photoFailed, setPhotoFailed] = useState(false), [photoError, setPhotoError] = useState('')
   const [phase, setPhase] = useState<'form' | 'loading' | 'done'>('form')
@@ -190,11 +198,25 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit }: { initia
     setPhotoFailed(false)
     setPhotoError('')
   }
+  const choose = (action: 'device'|'sample'|'unrelated') => {
+    if (!consent) { setConsentAction(action); return }
+    performChoose(action)
+  }
+  const performChoose = (action: 'device'|'sample'|'unrelated') => {
+    if (action === 'device') { photoInput.current?.click(); return }
+    setUnrelated(action === 'unrelated'); selectPhoto()
+    if (action === 'unrelated') setPhoto({url:'',name:'Unrelated sample photo'})
+  }
+  const finish = (r: Result) => {
+    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
+    objectUrl.current = null; setPhoto(null); setResult(r)
+    onCommit({zone,level,time:Date.now(),note:note.trim(),result:r}); setPhase('done')
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!photo || phase !== 'form') return
     setPhase('loading')
-    timer.current = window.setTimeout(() => { onCommit({ zone, level, time: Date.now(), note: note.trim() }); setPhase('done') }, 2000)
+    timer.current = window.setTimeout(() => finish(outage ? 'Pending' : unrelated ? 'Unverified' : 'Verified'), 2000)
   }
   const detected = Math.round(zones[zone].capacity * occupancy[level] / 100)
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose() }} aria-labelledby="submit-title" className="fixed inset-x-0 top-auto bottom-[max(12px,env(safe-area-inset-bottom))] mx-auto max-h-[calc(100dvh-32px)] w-[calc(100%-28px)] max-w-[412px] overflow-y-auto rounded-[24px] border border-[#5c4977] bg-panel p-5 text-ink shadow-2xl backdrop:bg-black/75 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
@@ -206,20 +228,22 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit }: { initia
       <div>
         <p className="mb-2 text-sm font-bold">Study-area photo</p>
         {photo && <figure className="mb-2 overflow-hidden rounded-xl bg-[#34274b]">
-          {photoFailed ? <p className="px-3 pt-3 text-sm text-lavender">Preview unavailable. You can still use this photo for the demo.</p> : <img key={photo.url} src={photo.url} alt="Selected study-area photo preview" onError={() => setPhotoFailed(true)} className="h-32 w-full object-contain" />}
+          {photoFailed || unrelated ? <p className="px-3 pt-3 text-sm text-lavender">Preview unavailable. You can still use this photo for the demo.</p> : <img key={photo.url} src={photo.url} alt="Selected study-area photo preview" onError={() => setPhotoFailed(true)} className="h-32 w-full object-contain" />}
           <figcaption className="flex items-center gap-2 px-3 py-2 text-sm text-lavender" role="status"><Icon name="check" size={16} /><span className="min-w-0 break-all">{photo.name}</span></figcaption>
         </figure>}
         <input ref={photoInput} type="file" accept="image/*" hidden onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
-          if (file) selectPhoto(file)
+          if (file) { setUnrelated(false); selectPhoto(file) }
         }} />
-        <button type="button" onClick={() => photoInput.current?.click()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#a088ce] bg-[#2d233d] px-2 text-sm font-bold text-lavender hover:bg-[#3b2c51]"><Icon name="camera" size={18} />{photo ? 'Choose a different photo' : 'Choose photo from device'}</button>
+        <button type="button" onClick={() => choose('device')} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#a088ce] bg-[#2d233d] px-2 text-sm font-bold text-lavender hover:bg-[#3b2c51]"><Icon name="camera" size={18} />{photo ? 'Choose a different photo' : 'Choose photo from device'}</button>
         {photoError && <p role="alert" className="mt-2 text-sm text-[#ffa1a8]">{photoError}</p>}
-        {!photo && <button type="button" onClick={() => selectPhoto()} className="min-h-11 rounded-xl px-2 text-sm font-bold text-lavender hover:bg-[#312647]">Use sample photo instead</button>}
+        {!photo && <button type="button" onClick={() => choose('sample')} className="min-h-11 rounded-xl px-2 text-sm font-bold text-lavender hover:bg-[#312647]">Use sample photo instead</button>}
       </div>
-      <p className="text-sm text-muted">Your photo stays on this device. Verification is simulated.</p><button className={primary} disabled={!photo}><Icon name="spark" size={18} />Analyze &amp; Submit</button>
-    </form> : phase === 'loading' ? <div role="status" tabIndex={-1} data-phase-focus className="flex min-h-48 flex-col items-center justify-center gap-3 text-center"><span className="size-10 animate-spin rounded-full border-[3px] border-[#4e3b6c] border-t-lavender" /><p className="font-bold">AI VLM analyzing photo...</p><p className="text-sm text-muted">Simulating a photo verification.</p></div> : <div tabIndex={-1} data-phase-focus><div className="rounded-[18px] border border-[#8271b5] bg-[#35264f] p-4"><span className="mb-3 grid size-10 place-items-center rounded-full bg-[#78e4b1] text-[#163527]"><Icon name="check" /></span><h3 className="font-extrabold">Verified: {zones[zone].name}</h3><p className="mt-1 text-sm text-[#f0e8ff]">~{detected} students detected, {zones[zone].capacity - detected} empty seats.</p><p className="mt-2 text-lg font-extrabold text-lavender">+20 points earned!</p><p className="mt-1 text-sm text-muted">Map and rankings updated.</p></div><button type="button" className={`${primary} mt-4`} onClick={onClose}>Done</button></div>}
+      <button type="button" className={secondary} onClick={() => choose('unrelated')}>Use unrelated sample photo</button>
+      {consentAction && <section role="group" aria-label="Photo privacy consent" className={panel + ' p-4 space-y-3'}><h3 className="font-extrabold">Photo privacy consent</h3><p className="text-sm">Your photo is only used to estimate how crowded the zone is and is deleted right after analysis. Please avoid capturing faces. (PDPA 2010)</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)}/>I understand and agree</label><button type="button" className={primary} disabled={!agree} onClick={()=>{grant(); performChoose(consentAction); setConsentAction(null)}}>Continue</button><button type="button" className={secondary} onClick={()=>setConsentAction(null)}>Cancel</button></section>}
+      <p className="text-sm text-muted">Your photo stays on this device. Verification is simulated.</p><button type="button" className={secondary + ' w-full'} onClick={()=>finish('Check-in')}>Quick check-in (no photo) · +5 pts</button><button className={primary} disabled={!photo}><Icon name="spark" size={18} />Analyze &amp; Submit</button>
+    </form> : phase === 'loading' ? <div role="status" tabIndex={-1} data-phase-focus className="flex min-h-48 flex-col items-center justify-center gap-3 text-center"><span className="size-10 animate-spin rounded-full border-[3px] border-[#4e3b6c] border-t-lavender" /><p className="font-bold">AI VLM analyzing photo...</p><p className="text-sm text-muted">Simulating a photo verification.</p></div> : <div tabIndex={-1} data-phase-focus><div className="rounded-[18px] border border-[#8271b5] bg-[#35264f] p-4"><span className="mb-3 grid size-10 place-items-center rounded-full " style={{background:result === "Verified" || result === "Check-in" ? "#78e4b1" : "#ffa1a8",color:"#251640"}}><Icon name={result === "Verified" || result === "Check-in" ? "check" : "clock"} /></span><h3 className="font-extrabold">{result}: {zones[zone].name}</h3>{result === 'Verified' ? <><p>~{detected} students detected, {zones[zone].capacity-detected} empty seats.</p><p className="text-lavender font-bold">+20 points earned!</p><p>🔒 Photo deleted after analysis</p></> : result === 'Unverified' ? <p className="text-[#ffa1a8]">Couldn't verify this photo – it doesn't look like {zones[zone].name}. No points awarded.</p> : result === 'Pending' ? <p>AI analysis is busy. Your report is saved as Pending and will be checked soon.</p> : <p>Check-in · +5 pts</p>}</div><button type="button" className={`${primary} mt-4`} onClick={onClose}>Done</button></div>}
   </dialog>
 }
 
@@ -228,27 +252,39 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null), [submit, setSubmit] = useState<number | null>(null)
   const [spots, setSpots] = useState(initialSpots), [history, setHistory] = useState(initialHistory)
   const [prefs, setPrefs] = useState([true, true])
+  const [auth,setAuth] = useState<'login'|'register'|'student'|'admin'>('login')
+  const [name,setName] = useState('Yee Wing')
+  const [query,setQuery] = useState(''), [filter,setFilter] = useState('All')
+  const [outage,setOutage] = useState(false), [consent,setConsent] = useState(false)
+  const [subscribed,setSubscribed] = useState<number[]>([]), [trendZone,setTrendZone] = useState(1)
+  const [unread,setUnread] = useState(2), [banner,setBanner] = useState(false), [toast,setToast] = useState('')
+  const [alerts,setAlerts] = useState(['Student Lounge is now Low – seats available!'])
+  useEffect(()=>{if(auth !== 'student' || page !== 'home' || !prefs[0]) return; const id=window.setTimeout(()=>setBanner(true),5000); return ()=>{window.clearTimeout(id);setBanner(false)}},[auth,page,prefs[0]])
+  useEffect(()=>{if(!toast)return;const id=window.setTimeout(()=>setToast(''),3500);return ()=>window.clearTimeout(id)},[toast])
+  const matches = zones.map((z,i)=>({z,i})).filter(({z,i})=>z.name.toLowerCase().includes(query.toLowerCase().trim()) && (filter==='All'||(filter==='Low crowd'?spots[i].level==='Low':amenities[i].includes(filter==='Has power sockets'?'Sockets':filter)))).map(x=>x.i)
+  const openPrompt=()=>{setBanner(false);setSubmit(2);setUnread(n=>Math.max(0,n-1))}
+  const logout=()=>{setAuth('login');setConsent(false);setOutage(false);setSubmit(null);setMenu(false);setPage('home');setToast('');setSubscribed([])}
   const [now, setNow] = useState(() => new Date())
   const content = useRef<HTMLElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const detail = useRef<HTMLDivElement>(null)
   useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 30_000); return () => window.clearInterval(id) }, [])
   useEffect(() => { content.current?.scrollTo(0, 0) }, [page])
-  const points = 230 + (history.length - initialHistory.length) * 20
-  const ranking = [...students, { ...me, points, self: true }].sort((a,b) => b.points - a.points)
+  const points = 230 + history.slice(0,Math.max(0,history.length-initialHistory.length)).reduce((sum,u)=>sum+earned(u),0)
+  const ranking = [...students, { ...me, name, points, self: true }].sort((a,b) => b.points - a.points)
   const navigate = (next: Page) => { setPage(next); setMenu(false); setSelected(null); content.current?.scrollTo(0, 0) }
   const select = (i: number) => {
     setSelected(i)
     window.requestAnimationFrame(() => detail.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
   }
   const commit = (update: Update) => {
-    setSpots(prev => prev.map((s, i) => i === update.zone ? update : s))
+    if (verified(update) || update.result === 'Check-in') { setSpots(prev => prev.map((s, i) => i === update.zone ? update : s)); if(update.level==='Low' && spots[update.zone].level!=='Low' && subscribed.includes(update.zone)){setAlerts(prev=>[zones[update.zone].name+' is now Low – seats available!',...prev]);setUnread(n=>n+1)} }
     setHistory(prev => [update, ...prev])
   }
   const titles: Record<Exclude<Page,'home'>,[string, string]> = {
     map: ['FSKTM Map', 'Tap a spot to see how busy it is.'], leaderboard: ['Leaderboard', 'Campus contributors ranked by points.'],
-    badges: ['Badges & Achievements', 'Earn badges by sharing updates.'], history: ['Your Update History', 'Your verified campus check-ins.'],
-    settings: ['Profile & Settings', 'Your student profile and preferences.'],
+    badges: ['Badges & Achievements', 'Earn badges by sharing updates.'], history: ['Your Update History', 'Your campus check-ins and reports.'],
+    settings: ['Profile & Settings', 'Your student profile and preferences.'], notifications:['Notifications','Campus updates and availability alerts.'], trends:[zones[trendZone].name+' Trends','Typical crowd levels · sample data'],
   }
   const openCount = spots.filter(s => s.level === 'Low').length
   let body: ReactNode
@@ -256,7 +292,7 @@ export default function App() {
     body = <>
       <div className="mb-5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-extrabold tracking-[.19em] text-lavender uppercase">UM · FCSIT</p><span className="inline-flex items-center gap-1.5 rounded-full border border-[#3e534b] bg-[#1b2b25] px-2.5 py-1 text-xs font-bold text-[#9bf1c1]"><span className="size-1.5 rounded-full bg-current shadow-[0_0_7px_currentColor]" />Live campus</span></div>
-        <h1 className="text-[clamp(27px,8.5vw,35px)] leading-[1.13] font-extrabold tracking-[-.045em]">Welcome, <span className="text-lavender">Yee Wing.</span></h1>
+        <h1 className="text-[clamp(27px,8.5vw,35px)] leading-[1.13] font-extrabold tracking-[-.045em]">Welcome, <span className="text-lavender">{name}.</span></h1>
         <button onClick={() => setSubmit(defaultZone)} className="mt-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-[#594136] bg-[#2a211e] px-2.5 text-left text-sm leading-tight font-semibold text-[#ffd098]"><Icon name="bolt" size={15} />Update now to stay on the leaderboard!</button>
       </div>
       <section aria-labelledby="map-heading">
@@ -268,11 +304,11 @@ export default function App() {
     </>
   } else {
     body = <><PageTitle title={titles[page][0]} subtitle={titles[page][1]} goBack={() => navigate('home')} />
-      {page === 'map' && <><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a pin to see seats and peak hours.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} />}</div></>}
+      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filter===f} className={secondary+(filter===f?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>{setFilter(f);setSelected(null)}}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a pin to see seats and peak hours.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-2 font-bold">Matching study spots</h2>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex justify-between"><Status level={spots[i].level}/><span>{zones[i].capacity-Math.round(zones[i].capacity*occupancy[spots[i].level]/100)} seats free</span></div></button>)}</>}
       {page === 'leaderboard' && <Leaderboard ranking={ranking} />}
       {page === 'badges' && <Badges history={history} points={points} />}
       {page === 'history' && <History history={history} />}
-      {page === 'settings' && <Settings points={points} count={history.length} prefs={prefs} toggle={i => setPrefs(prev => prev.map((v, j) => i === j ? !v : v))} />}
+      {page === 'settings' && <><Settings name={name} points={points} count={history.filter(verified).length} prefs={prefs} toggle={i => setPrefs(prev => prev.map((v, j) => i === j ? !v : v))} /><details className={panel+' mt-4 p-3'}><summary className="text-sm font-bold">Demo settings</summary><label className="mt-3 flex gap-2"><input type="checkbox" checked={outage} onChange={e=>setOutage(e.target.checked)}/>Simulate AI outage</label></details><button className={primary+' mt-5'} onClick={logout}>Log out</button></>}{page === 'notifications' && <div className="space-y-3"><button className={panel+' p-4 text-left w-full'} onClick={openPrompt}>Logtech Room hasn't been updated in 30 mins. Are you nearby? Tap to update.</button>{alerts.map((a,i)=><button key={i} className={panel+' p-4 w-full text-left'} onClick={()=>{navigate('map');select(Math.max(0,zones.findIndex(z=>a.startsWith(z.name))))}}>{a}</button>)}</div>}{page === 'trends' && <Trends zone={trendZone}/>}
     </>
   }
   return <div className="grid min-h-dvh place-items-center bg-[#101015] sm:bg-[radial-gradient(ellipse_at_50%_38%,#272036_0%,#15131d_43%,#0f0f14_77%)] sm:px-4 sm:py-5">
@@ -282,17 +318,39 @@ export default function App() {
         <span className="absolute top-[8px] left-1/2 h-[29px] w-[104px] -translate-x-1/2 rounded-full bg-[#050506]"><span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#161522] ring-1 ring-[#221e30]" /></span>
         <svg viewBox="0 0 58 15" className="absolute top-[17px] right-5 h-[15px] w-[56px]" fill="currentColor"><path d="M1 10h2v4H1zm4-2h2v6H5zm4-2h2v8H9zm4-3h2v11h-2z"/><path d="M21 6q6-6 12 0m-10 3q4-4 8 0m-6 3q2-2 4 0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><rect x="37" y="4" width="17" height="9" rx="2" fill="none" stroke="currentColor"/><rect x="39" y="6" width="13" height="5" rx="1"/><path d="M55 6h2v5h-2z"/></svg>
       </div>
-      <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-base px-4 pb-2.5 sm:px-5" onKeyDown={event => { if (event.key === 'Escape' && menu) { setMenu(false); menuButton.current?.focus() } }}>
+      {auth==="student" ? <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-base px-4 pb-2.5 sm:px-5" onKeyDown={event => { if (event.key === 'Escape' && menu) { setMenu(false); menuButton.current?.focus() } }}>
         <button onClick={() => navigate('home')} aria-label="SpotFSKTM home" className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl text-left">
           <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-lavender text-[#342153]"><Icon name="pin" size={22} /></span><span className="truncate text-xl font-extrabold tracking-tight">Spot<span className="text-lavender">FSKTM</span></span>
         </button>
-        <div className="flex gap-2"><button className={iconButton} aria-label="Profile and settings" onClick={() => navigate('settings')}><Icon name="user" size={19} /></button><button ref={menuButton} className={iconButton} aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu} aria-controls="site-nav" onClick={() => setMenu(v => !v)}><Icon name={menu ? 'close' : 'menu'} size={20} /></button></div>
+        <div className="flex gap-2"><button className={iconButton+" relative"} aria-label="Notifications" onClick={()=>{navigate("notifications");setUnread(0)}}><Icon name="bell" size={19}/>{unread>0 && <span className="absolute -top-1 -right-1 rounded-full bg-[#ffa1a8] px-1 text-xs text-black">{unread}</span>}</button><button className={iconButton} aria-label="Profile and settings" onClick={() => navigate('settings')}><Icon name="user" size={19} /></button><button ref={menuButton} className={iconButton} aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu} aria-controls="site-nav" onClick={() => setMenu(v => !v)}><Icon name={menu ? 'close' : 'menu'} size={20} /></button></div>
         {menu && <nav id="site-nav" aria-label="Main navigation" className="absolute top-full right-3 left-3 mt-2 space-y-1 rounded-[18px] border border-[#665483] bg-[#242031] p-2 shadow-2xl">{routes.map(r => <button key={r.id} aria-current={page === r.id ? 'page' : undefined} onClick={() => navigate(r.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-bold hover:bg-[#3e3154] ${page === r.id ? 'bg-[#3e3154] text-lavender' : 'text-ink'}`}><Icon name={r.icon} size={18} /><span className="flex-1">{r.label}</span><Icon name="chevron" size={15} /></button>)}</nav>}
-      </header>
+      </header> : <header className="flex items-center gap-2 px-5 pb-3 border-b border-edge"><span className="grid size-9 place-items-center rounded-xl bg-lavender text-[#342153]"><Icon name="pin"/></span><b className="text-xl">Spot<span className="text-lavender">FSKTM</span></b>{auth==="admin" && <span className="ml-auto rounded-full bg-[#49366b] px-3 py-1 text-xs font-bold">Admin</span>}</header>}
       {menu && <div className="absolute inset-0 z-10 bg-black/50" onClick={() => { setMenu(false); menuButton.current?.focus() }} aria-hidden="true" />}
-      <main ref={content} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] px-4 pt-4 pb-4 sm:px-5">{body}</main>
+      {banner && auth==='student' && page==='home' && <div className="absolute top-24 left-3 right-3 z-30 rounded-xl bg-[#49366b] p-3 shadow-xl" role="status" style={{animation:'spot-slide .25s ease-out'}}><style>{'@keyframes spot-slide{from{transform:translateY(-40px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style><p className="text-sm">Logtech Room hasn't been updated in 30 mins. Are you nearby?</p><div className="mt-2 flex gap-2"><button className={secondary} onClick={openPrompt}>Update</button><button className={secondary} onClick={()=>setBanner(false)}>Dismiss</button></div></div>}
+      {toast && <div role="status" className="absolute bottom-8 left-3 right-3 z-40 rounded-xl bg-[#49366b] p-3 text-center shadow-xl">{toast}</div>}
+      <main ref={content} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] px-4 pt-4 pb-4 sm:px-5">{auth==='student' ? body : auth==='admin' ? <Admin history={history} spots={spots} logout={logout} notify={setToast}/> : <Auth register={auth==='register'} change={()=>setAuth(auth==='register'?'login':'register')} staff={()=>setAuth('admin')} success={(n,created)=>{setName(n);setAuth('student');navigate('home');if(created)setToast('Account created')}}/>}</main>
       <div aria-hidden="true" className="grid min-h-[19px] shrink-0 place-items-center pb-[env(safe-area-inset-bottom)]"><span className="h-1 w-[112px] rounded-full bg-[#77717f]" /></div>
-      {submit !== null && <SubmitDialog initialZone={submit} initialLevel={spots[submit].level} onClose={() => setSubmit(null)} onCommit={commit} />}
+      {submit !== null && <SubmitDialog initialZone={submit} initialLevel={spots[submit].level} onClose={() => setSubmit(null)} onCommit={commit} outage={outage} consent={consent} grant={()=>setConsent(true)} />}
     </div>
   </div>
+}
+
+function Auth({register,change,staff,success}:{register:boolean;change:()=>void;staff:()=>void;success:(name:string,created:boolean)=>void}){
+ const [name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[show,setShow]=useState(false),[error,setError]=useState('')
+ const submit=(e:FormEvent)=>{e.preventDefault();const mail=email.trim().toLowerCase();if(register){if(!/^[^@\s]+@siswa\.um\.edu\.my$/.test(mail)){setError('Use your Siswamail email');return}if(mail==='yeewing@siswa.um.edu.my'){setError('Email already registered');return}if(!name.trim()||!password||password!==confirm){setError('Enter your name and matching passwords');return}success(name.trim(),true)}else{if(!/^[^@\s]+@siswa\.um\.edu\.my$/.test(mail)||password!=='Spot@1234'){setError('Invalid email or password');return}success('Yee Wing',false)}}
+ return <section className="pt-8"><h1 className="text-3xl font-extrabold">{register?'Create account':'Welcome back'}</h1><p className="text-muted mt-2">Find your next study spot at FCSIT.</p><form className={panel+' mt-6 p-4 space-y-4'} onSubmit={submit} noValidate>{register&&<label className="block text-sm font-bold">Full name<input className={field} value={name} onChange={e=>setName(e.target.value)} required/></label>}<label className="block text-sm font-bold">Siswamail email<input type="email" className={field} placeholder="name@siswa.um.edu.my" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label className="block text-sm font-bold">Password<input type={show?'text':'password'} className={field} value={password} onChange={e=>setPassword(e.target.value)} required/></label><button type="button" className={secondary} onClick={()=>setShow(v=>!v)}>{show?'Hide':'Show'} password</button>{register&&<label className="block text-sm font-bold">Confirm password<input className={field} type={show?'text':'password'} value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}{error&&<p role="alert" className="text-[#ffa1a8] text-sm">{error}</p>}<button className={primary}>{register?'Register':'Log in'}</button></form><button className={secondary+' mt-4 w-full'} onClick={()=>{setError('');change()}}>{register?'Back to log in':'Create account'}</button>{!register&&<button className={secondary+' mt-3 w-full'} onClick={staff}>Staff login</button>}<p className="mt-4 text-xs text-muted">Prototype only · Demo password: Spot@1234</p></section>
+}
+function Trends({zone}:{zone:number}){
+ const [day,setDay]=useState(0);const hours=Array.from({length:13},(_,i)=>8+i)
+ const values=hours.map((h,i)=>Math.max(10,Math.min(98,(i===0?18:i>10?25:zones[zone].bars[i-1])+((day*7+zone*3+i*5)%13-6))))
+ return <section className="space-y-4"><div className="flex gap-1">{['Mon','Tue','Wed','Thu','Fri'].map((d,i)=><button key={d} aria-pressed={i===day} className={secondary+(i===day?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>setDay(i)}>{d}</button>)}</div><div className={panel+' p-4'}><h2 className="font-bold">Average crowd level</h2><div className="mt-4 flex h-40 items-end gap-1">{values.map((v,i)=><div key={i} title={hours[i]+':00 · '+v+'%'} className="flex-1 rounded-t" style={{height:v+'%',background:colors[v<40?'Low':v<75?'Moderate':'Crowded']}}/>)}</div><div className="flex justify-between text-xs text-muted"><span>8am</span><span>12pm</span><span>4pm</span><span>8pm</span></div><Legend/></div><div className={panel+' p-4'}><b className="text-[#78e4b1]">Best time to study: 9am–10am (usually Low)</b><p className="mt-2 text-[#ffd080]">Peak: 12pm–2pm</p></div><p className="text-xs text-muted">Illustrative historical data, not live measurements.</p></section>
+}
+function Admin({history,logout,notify}:{history:Update[];spots:Update[];logout:()=>void;notify:(s:string)=>void}){
+ const date=(d:number)=>{const x=new Date();x.setDate(x.getDate()-d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
+ const [from,setFrom]=useState(date(6)),[to,setTo]=useState(date(0)),[zone,setZone]=useState(-1),[report,setReport]=useState<{from:string;to:string;zone:number}|null>(null),[error,setError]=useState('')
+ const rows=report?history.filter(u=>u.time>=new Date(report.from+'T00:00:00').getTime()&&u.time<=new Date(report.to+'T23:59:59.999').getTime()&&(report.zone===-1||u.zone===report.zone)):[] 
+ const indices=zones.map((_,i)=>i).filter(i=>report?.zone===-1||report?.zone===i)
+ const averages=indices.map(i=>{const r=rows.filter(u=>u.zone===i&&(verified(u)||u.result==='Check-in'));return r.length?Math.round(r.reduce((a,u)=>a+occupancy[u.level],0)/r.length):null})
+ const csv=()=>{const data=['Zone,Average occupancy (%),Peak hours,Updates',...indices.map((i,j)=>[zones[i].name,averages[j]??'N/A','12pm-2pm',rows.filter(u=>u.zone===i).length].join(',')),'Total updates,'+rows.length,'Active contributors,'+(rows.length?1:0)].join('\n');const url=URL.createObjectURL(new Blob([data],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='SpotFSKTM-report.csv';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Report downloaded')}
+ return <section className="space-y-4"><h1 className="text-2xl font-extrabold">FCSIT Management</h1><p className="text-muted text-sm">Demo report · student session data</p><form className={panel+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();if(!from||!to||from>to){setError('Choose a valid date range');return}setError('');setReport({from,to,zone})}}><label className="block">From<input type="date" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="block">To<input type="date" className={field} value={to} onChange={e=>setTo(e.target.value)}/></label><label className="block">Zone<select className={field} value={zone} onChange={e=>setZone(Number(e.target.value))}><option value={-1}>All zones</option>{zones.map((z,i)=><option key={i} value={i}>{z.name}</option>)}</select></label>{error&&<p role="alert" className="text-[#ffa1a8]">{error}</p>}<button className={primary}>Generate report</button></form>{report&&<div className={panel+' p-4 space-y-4'}><h2 className="font-extrabold">Report: {report.from} – {report.to}</h2><p>Total updates: <b>{rows.length}</b></p><h3 className="font-bold">Average occupancy per zone</h3>{indices.map((i,j)=><div key={i}><div className="flex justify-between text-sm"><span>{zones[i].name}</span><b>{averages[j]===null?'N/A':averages[j]+'%'}</b></div><div className="mt-1 h-3 bg-base rounded"><div className="h-full rounded bg-lavender" style={{width:(averages[j]??0)+'%'}}/></div></div>)}<h3 className="font-bold">Peak hours (sample)</h3><table className="w-full text-sm"><thead><tr><th className="text-left">Zone</th><th>Peak</th></tr></thead><tbody>{indices.map(i=><tr key={i}><td>{zones[i].name}</td><td className="text-center">12pm–2pm</td></tr>)}</tbody></table><p>Most active contributors count: <b>{rows.length?1:0}</b></p><button className={secondary+' w-full'} onClick={()=>{notify('Report downloaded');window.print()}}>Download PDF</button><button className={secondary+' w-full'} onClick={csv}>Export CSV</button></div>}<button className={primary} onClick={logout}>Log out</button></section>
 }
