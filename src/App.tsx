@@ -564,21 +564,121 @@ function Trends({zone}:{zone:number}){
  const values=hours.map((h,i)=>Math.max(10,Math.min(98,(i===0?18:i>10?25:zones[zone].bars[i-1])+((day*7+zone*3+i*5)%13-6))))
  return <section className="space-y-4"><div className="flex gap-1">{['Mon','Tue','Wed','Thu','Fri'].map((d,i)=><button key={d} aria-pressed={i===day} className={secondary+(i===day?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>setDay(i)}>{d}</button>)}</div><div className={panel+' p-4'}><h2 className="font-bold">Average crowd level</h2><div className="mt-4 flex h-40 items-end gap-1">{values.map((v,i)=><div key={i} title={hours[i]+':00 · '+v+'%'} className="flex-1 rounded-t" style={{height:v+'%',background:colors[v<40?'Low':v<75?'Moderate':'Crowded']}}/>)}</div><div className="flex justify-between text-xs text-muted"><span>8am</span><span>12pm</span><span>4pm</span><span>8pm</span></div><Legend/></div><div className={panel+' p-4'}><b className="text-[#78e4b1]">Best time to study: 9am–10am (usually Low)</b><p className="mt-2 text-[#ffd080]">Peak: 12pm–2pm</p></div><p className="text-xs text-muted">Historical occupancy estimates.</p></section>
 }
+function makeMetrics(rows:Update[],occupancy:Record<Level,number>,localHour:(time:number)=>number) {
+  const observed=rows.filter(u=>!u.result||u.result==='Verified'||u.result==='Check-in')
+  const verifiedCount=observed.filter(u=>u.result!=='Check-in').length
+  const checkIns=observed.length-verifiedCount
+  const pending=rows.filter(u=>u.result==='Pending').length
+  const unverified=rows.filter(u=>u.result==='Unverified').length
+  const average=observed.length?Math.round(observed.reduce((sum,u)=>sum+occupancy[u.level],0)/observed.length):null
+  const buckets=new Map<number,{total:number;count:number}>()
+  for(const u of observed){const h=localHour(u.time),b=buckets.get(h)||{total:0,count:0};b.total+=occupancy[u.level];b.count++;buckets.set(h,b)}
+  const ranked=[...buckets.entries()].sort((a,b)=>b[1].total/b[1].count-a[1].total/a[1].count||b[1].count-a[1].count||a[0]-b[0])
+  const peak=ranked.length?ranked[0][0]:null
+  const counts=new Map<string,number>()
+  for(const u of observed){const key=u.contributor||'anonymous';counts.set(key,(counts.get(key)||0)+1)}
+  const mostActive=counts.size?Math.max(...counts.values()):0
+  return {total:rows.length,verifiedCount,checkIns,pending,unverified,average,peak,contributors:counts.size,mostActive,topContributors:mostActive?[...counts.values()].filter(v=>v===mostActive).length:0}
+}
+type Metrics=ReturnType<typeof makeMetrics>
+type ReportData={from:string;to:string;scope:string;generated:string;summary:Metrics;zones:(Metrics&{name:string;zone:number})[]}
+const mytDate=(offsetDays=0)=>new Date(Date.now()+8*3600000-offsetDays*86400000).toISOString().slice(0,10)
+const mytHour=(time:number)=>new Date(time+8*3600000).getUTCHours()
+const peakLabel=(hour:number|null)=>hour===null?'N/A':String(hour).padStart(2,'0')+':00–'+String((hour+1)%24).padStart(2,'0')+':00'
+function createReport(history:Update[],from:string,to:string,zone:number):ReportData{
+ const start=Date.parse(from+'T00:00:00+08:00'),end=Date.parse(to+'T00:00:00+08:00')+86400000
+ const indices=zones.map((_,i)=>i).filter(i=>activeZone(i)&&(zone===-1||i===zone))
+ const rows=history.filter(u=>u.time>=start&&u.time<end&&indices.includes(u.zone))
+ return {from,to,scope:zone===-1?'All active locations':zones[zone].name,generated:new Date(Date.now()+8*3600000).toISOString().slice(0,16).replace('T',' '),summary:makeMetrics(rows,occupancy,mytHour),zones:indices.map(i=>({zone:i,name:zones[i].name,...makeMetrics(rows.filter(u=>u.zone===i),occupancy,mytHour)}))}
+}
+function makeReportPdf(report:ReportData,peakLabel:(hour:number|null)=>string) {
+  const esc=(x:unknown)=>String(x).replace(/[^ -~]/g,'-').replaceAll('\\','\\\\').replaceAll('(','\\(').replaceAll(')','\\)')
+  const objects=['','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>']
+  const pageIds:number[]=[]
+  const perPage=18, pageCount=Math.max(1,Math.ceil(report.zones.length/perPage))
+  for(let p=0;p<pageCount;p++){
+    const commands:string[]=[]
+    const txt=(x:number,y:number,value:unknown,size=10,bold=false,ink='0.12 0.10 0.19')=>commands.push(ink+' rg BT /'+(bold?'F2':'F1')+' '+size+' Tf 1 0 0 1 '+x+' '+y+' Tm ('+esc(value)+') Tj ET')
+    const fill=(x:number,y:number,w:number,h:number,color:string)=>commands.push(color+' rg '+x+' '+y+' '+w+' '+h+' re f')
+    fill(0,746,595,96,'0.20 0.14 0.34')
+    txt(40,806,'SpotFSKTM',22,true,'1 1 1')
+    txt(40,781,'FCSIT MANAGEMENT | STUDY SPACE REPORT',12,true,'1 1 1')
+    txt(40,761,report.from+' to '+report.to+'  |  MYT (UTC+8)',10,false,'0.89 0.85 0.97')
+    txt(40,719,'Scope: '+report.scope,11,true)
+    const m=report.summary
+    txt(40,694,'Total updates: '+m.total,11,true)
+    txt(226,694,'Verified: '+m.verifiedCount,11,true)
+    txt(410,694,'Check-ins: '+m.checkIns,11,true)
+    txt(40,673,'Pending: '+m.pending,10)
+    txt(226,673,'Unverified: '+m.unverified,10)
+    txt(410,673,'Contributors: '+m.contributors,10)
+    txt(40,652,'Average occupancy: '+(m.average===null?'N/A':m.average+'%'),10)
+    txt(310,652,'Peak observed hour: '+peakLabel(m.peak),10)
+    txt(40,631,'Top contributors: '+m.topContributors+'  |  '+m.mostActive+' accepted updates each',10)
+    fill(40,594,515,25,'0.91 0.88 0.96')
+    txt(48,603,'Location',10,true);txt(261,603,'Updates',10,true);txt(321,603,'Verified',10,true);txt(382,603,'Avg. occ.',10,true);txt(452,603,'Peak (MYT)',10,true)
+    const pageRows=report.zones.slice(p*perPage,(p+1)*perPage)
+    pageRows.forEach((r,i)=>{
+      const y=574-i*23
+      if(i%2===0)fill(40,y-7,515,23,'0.97 0.96 0.98')
+      txt(48,y,r.name.length>34?r.name.slice(0,31)+'...':r.name,10)
+      txt(269,y,r.total,10);txt(333,y,r.verifiedCount,10);txt(390,y,r.average===null?'N/A':r.average+'%',10);txt(452,y,peakLabel(r.peak),10)
+    })
+    if(!pageRows.length)txt(48,574,'No matching locations.',11)
+    txt(40,114,'Occupancy is estimated from verified reports and check-ins (Low 30%, Moderate 60%, Crowded 90%).',9)
+    txt(40,98,'Peak = hour with highest mean recorded occupancy. N/A indicates no accepted updates.',9)
+    txt(40,82,'Report scope: active locations and records stored on this device.',9)
+    fill(40,65,515,1,'0.82 0.78 0.88')
+    txt(40,46,'Generated '+report.generated+' MYT',9)
+    txt(480,46,'Page '+(p+1)+' / '+pageCount,9)
+    const stream=commands.join('\n')
+    const pageId=objects.length+1
+    pageIds.push(pageId)
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(pageId+1)+' 0 R >>')
+    objects.push('<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream')
+  }
+  objects[0]='<< /Type /Catalog /Pages 2 0 R >>'
+  objects[1]='<< /Type /Pages /Kids ['+pageIds.map(i=>i+' 0 R').join(' ')+'] /Count '+pageIds.length+' >>'
+  let pdf='%PDF-1.4\n'
+  const offsets=[0]
+  objects.forEach((o,i)=>{offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n'})
+  const xref=pdf.length
+  pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n'
+  return pdf
+}
+function downloadReport(content:string,type:string,name:string,notify:(s:string)=>void){
+ try{const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Report downloaded')}catch{notify('Unable to download report. Please try again.')}
+}
+function reportCsv(report:ReportData){
+ const escape=(v:unknown)=>'"'+String(v??'N/A').replaceAll('"','""')+'"'
+ const cols=['From (MYT)','To (MYT)','Location','Total updates','Verified','Check-ins','Pending','Unverified','Average occupancy (%)','Peak observed hour (MYT)','Active contributors','Most active contributor updates','Top contributors count']
+ const values=(name:string,m:Metrics)=>[report.from,report.to,name,m.total,m.verifiedCount,m.checkIns,m.pending,m.unverified,m.average,peakLabel(m.peak),m.contributors,m.mostActive,m.topContributors]
+ return '\uFEFF'+[cols,values('TOTAL',report.summary),...report.zones.map(r=>values(r.name,r))].map(row=>row.map(escape).join(',')).join('\r\n')
+}
 function Admin({history,logout,notify}:{history:Update[];logout:()=>void;notify:(s:string)=>void}){
- const date=(d:number)=>{const x=new Date();x.setDate(x.getDate()-d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
- const [from,setFrom]=useState(date(6)),[to,setTo]=useState(date(0)),[zone,setZone]=useState(-1),[report,setReport]=useState<{from:string;to:string;zone:number}|null>(null),[error,setError]=useState('')
- const rows=report?history.filter(u=>u.time>=new Date(report.from+'T00:00:00').getTime()&&u.time<=new Date(report.to+'T23:59:59.999').getTime()&&(report.zone===-1||u.zone===report.zone)):[] 
- const contributors=new Set(rows.map(u=>u.contributor??demoEmail)).size
- const indices=zones.map((_,i)=>i).filter(i=>activeZone(i)&&(report?.zone===-1||report?.zone===i))
- const averages=indices.map(i=>{const r=rows.filter(u=>u.zone===i&&(verified(u)||u.result==='Check-in'));return r.length?Math.round(r.reduce((a,u)=>a+occupancy[u.level],0)/r.length):null})
- const pdf=()=>{
-   const lines=['FCSIT Management - SpotFSKTM report',report!.from+' to '+report!.to,'Total updates: '+rows.length,'Most active contributors count: '+contributors,'Average occupancy / peak hours (sample):',...indices.map((i,j)=>zones[i].name+': '+(averages[j]===null?'N/A':averages[j]+'%')+' | 12pm-2pm | '+rows.filter(u=>u.zone===i).length+' updates')]
-   const escapePdf=(x:string)=>x.replace(/[^ -~]/g,'?').replaceAll('\\','\\\\').replaceAll('(','\\(').replaceAll(')','\\)')
-   const stream='BT /F1 14 Tf 50 790 Td '+lines.map((x,i)=>(i?'0 -24 Td ':'')+'('+escapePdf(x)+') Tj').join('\n')+' ET'
-   const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream']
-   let doc='%PDF-1.4\n';const offsets=[0];objects.forEach((o,i)=>{offsets.push(doc.length);doc+=(i+1)+' 0 obj\n'+o+'\nendobj\n'});const xref=doc.length;doc+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n'
-   const url=URL.createObjectURL(new Blob([doc],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download='SpotFSKTM-report.pdf';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Report downloaded')
- }
- const csv=()=>{const data=['Zone,Average occupancy (%),Peak hours,Updates',...indices.map((i,j)=>[zones[i].name,averages[j]??'N/A','12pm-2pm',rows.filter(u=>u.zone===i).length].join(',')),'Total updates,'+rows.length,'Active contributors,'+contributors].join('\n');const url=URL.createObjectURL(new Blob([data],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='SpotFSKTM-report.csv';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Report downloaded')}
- return <section className="space-y-4"><h1 className="text-2xl font-extrabold">FCSIT Management</h1><p className="text-muted text-sm">Demo report · student session data</p><form className={panel+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();if(!from||!to||from>to){setError('Choose a valid date range');return}setError('');setReport({from,to,zone})}}><label className="block">From<input type="date" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="block">To<input type="date" className={field} value={to} onChange={e=>setTo(e.target.value)}/></label><label className="block">Zone<select className={field} value={zone} onChange={e=>setZone(Number(e.target.value))}><option value={-1}>All zones</option>{zones.map((z,i)=>activeZone(i)?<option key={i} value={i}>{z.name}</option>:null)}</select></label>{error&&<p role="alert" className="text-[#ffa1a8]">{error}</p>}<button className={primary}>Generate report</button></form>{report&&<div className={panel+' p-4 space-y-4'}><h2 className="font-extrabold">Report: {report.from} – {report.to}</h2><p>Total updates: <b>{rows.length}</b></p><h3 className="font-bold">Average occupancy per zone</h3>{indices.map((i,j)=><div key={i}><div className="flex justify-between text-sm"><span>{zones[i].name}</span><b>{averages[j]===null?'N/A':averages[j]+'%'}</b></div><div className="mt-1 h-3 bg-base rounded"><div className="h-full rounded bg-lavender" style={{width:(averages[j]??0)+'%'}}/></div></div>)}<h3 className="font-bold">Peak hours (sample)</h3><table className="w-full text-sm"><thead><tr><th className="text-left">Zone</th><th>Peak</th></tr></thead><tbody>{indices.map(i=><tr key={i}><td>{zones[i].name}</td><td className="text-center">12pm–2pm</td></tr>)}</tbody></table><p>Most active contributors count: <b>{contributors}</b></p><button className={secondary+' w-full'} onClick={pdf}>Download PDF</button><button className={secondary+' w-full'} onClick={csv}>Export CSV</button></div>}<button className={primary} onClick={logout}>Log out</button></section>
+ const [from,setFrom]=useState(mytDate(6)),[to,setTo]=useState(mytDate()),[zone,setZone]=useState(-1),[report,setReport]=useState<ReportData|null>(null),[error,setError]=useState('')
+ const m=report?.summary
+ const filename=report?'SpotFSKTM-report-'+report.from+'-to-'+report.to:'SpotFSKTM-report'
+ const generate=(e:FormEvent)=>{e.preventDefault();if(!from||!to||from>to||to>mytDate()){setError('Choose a valid date range ending today or earlier.');return}setError('');setReport(createReport(history,from,to,zone))}
+ return <section className="space-y-4">
+  <div><p className="text-xs font-extrabold tracking-widest uppercase text-lavender">Administration</p><h1 className="mt-1 text-2xl font-extrabold">FCSIT Management</h1><p className="mt-1 text-sm text-muted">Study space usage and contribution reports</p></div>
+  <form className={panel+' p-4 space-y-3'} onSubmit={generate}>
+   <h2 className="font-extrabold">Report filters</h2>
+   <label className="block text-sm font-bold">From<input type="date" max={mytDate()} className={field} value={from} onChange={e=>setFrom(e.target.value)} required/></label>
+   <label className="block text-sm font-bold">To<input type="date" min={from} max={mytDate()} className={field} value={to} onChange={e=>setTo(e.target.value)} required/></label>
+   <label className="block text-sm font-bold">Location<select className={field} value={zone} onChange={e=>setZone(Number(e.target.value))}><option value={-1}>All locations</option>{zones.map((z,i)=>activeZone(i)?<option key={i} value={i}>{z.name}</option>:null)}</select></label>
+   {error&&<p role="alert" className="text-[#ffa1a8]">{error}</p>}<button className={primary}>Generate report</button>
+  </form>
+  {report&&m&&<div className={panel+' p-4 space-y-5'}>
+   <div><h2 className="text-lg font-extrabold">Study space report</h2><p className="text-sm text-muted">{report.from} – {report.to} · {report.scope}</p></div>
+   <div className="grid grid-cols-2 gap-2">{[[m.total,'Total updates'],[m.verifiedCount,'Verified uploads'],[m.checkIns,'Quick check-ins'],[m.contributors,'Active contributors']].map(([v,label])=><div key={label} className="rounded-xl bg-[#2b233a] p-3"><p className="text-xl font-extrabold text-lavender">{v}</p><p className="text-xs text-muted">{label}</p></div>)}</div>
+   <div className="flex justify-between text-sm"><span>Pending <b>{m.pending}</b></span><span>Unverified <b>{m.unverified}</b></span></div>
+   {m.total===0&&<p className="rounded-xl bg-base p-3 text-sm text-muted">No updates during the selected period.</p>}
+   <div><h3 className="font-extrabold">Average occupancy per location</h3><p className="mb-3 text-xs text-muted">Based on accepted crowd reports and check-ins.</p><div className="space-y-3">{report.zones.map(r=><div key={r.zone}><div className="flex justify-between gap-2 text-sm"><span>{r.name}</span><b className="shrink-0">{r.average===null?'N/A':r.average+'%'}</b></div><div className="mt-1 h-2.5 bg-base rounded-full overflow-hidden"><div className="h-full rounded-full bg-lavender" style={{width:(r.average??0)+'%'}}/></div></div>)}</div></div>
+   <div><h3 className="mb-2 font-extrabold">Peak observed hours (MYT)</h3><table className="w-full text-xs"><thead><tr className="border-b border-edge text-muted"><th className="py-2 text-left">Location</th><th className="py-2 text-right">Peak</th></tr></thead><tbody>{report.zones.map(r=><tr key={r.zone} className="border-b border-edge"><td className="py-2 pr-2">{r.name}</td><td className="py-2 text-right whitespace-nowrap">{peakLabel(r.peak)}</td></tr>)}</tbody></table><p className="mt-2 text-xs text-muted">N/A means no accepted observations.</p></div>
+   <div className="rounded-xl bg-[#2b233a] p-3 text-sm"><h3 className="mb-2 font-extrabold">Contribution activity</h3><p>Most active contributors: <b>{m.topContributors}</b></p><p>Highest accepted updates per contributor: <b>{m.mostActive}</b></p><p>Overall average occupancy: <b>{m.average===null?'N/A':m.average+'%'}</b></p></div>
+   <div className="grid grid-cols-2 gap-2"><button className={primary} onClick={()=>downloadReport(makeReportPdf(report,peakLabel),'application/pdf',filename+'.pdf',notify)}>Download PDF</button><button className={secondary} onClick={()=>downloadReport(reportCsv(report),'text/csv;charset=utf-8',filename+'.csv',notify)}>Export CSV</button></div>
+  </div>}
+  <button className={secondary+' w-full'} onClick={logout}>Log out</button>
+ </section>
 }
