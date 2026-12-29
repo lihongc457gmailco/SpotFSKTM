@@ -37,7 +37,7 @@ const zones = [
 ]
 // Block locations: https://fsktm.um.edu.my/facilities-a and /facilities-b.
 // Seat counts: https://fsktm.um.edu.my/development. Map is schematic, not a surveyed floor plan.
-type RoomInfo={name:string;code:string;block:string;capacity:number;kind:'lab'|'room';access:string}
+type RoomInfo={name:string;code:string;block:string;capacity:number;kind:'lab'|'room';access:string;retired?:boolean;demoCapacity?:boolean}
 const labInfo:RoomInfo[]=[
   {
     "name": "Micro Lab 1 (MM1)",
@@ -93,7 +93,8 @@ const labInfo:RoomInfo[]=[
     "block": "B",
     "capacity": 20,
     "kind": "lab",
-    "access": "Multimedia students only"
+    "access": "Multimedia students only",
+    "retired": true
   },
   {
     "name": "Stroustrup Lab 1",
@@ -101,7 +102,8 @@ const labInfo:RoomInfo[]=[
     "block": "B",
     "capacity": 42,
     "kind": "lab",
-    "access": "Undergraduate students"
+    "access": "Undergraduate students",
+    "retired": true
   },
   {
     "name": "Postgraduate Lab (ML)",
@@ -109,7 +111,7 @@ const labInfo:RoomInfo[]=[
     "block": "A",
     "capacity": 33,
     "kind": "lab",
-    "access": "Postgraduate students only"
+    "access": "All FCSIT students (undergraduate and postgraduate)"
   },
   {
     "name": "Robotic Lab",
@@ -117,7 +119,8 @@ const labInfo:RoomInfo[]=[
     "block": "A",
     "capacity": 10,
     "kind": "lab",
-    "access": "Course activities; faculty permission required"
+    "access": "Course activities; faculty permission required",
+    "retired": true
   },
   {
     "name": "Lecture Room 1 (BK1)",
@@ -141,7 +144,8 @@ const labInfo:RoomInfo[]=[
     "block": "B",
     "capacity": 300,
     "kind": "room",
-    "access": "Teaching hall; confirm permission"
+    "access": "Teaching hall; confirm permission",
+    "retired": true
   },
   {
     "name": "Lecture Hall 2 (DK2)",
@@ -149,7 +153,8 @@ const labInfo:RoomInfo[]=[
     "block": "B",
     "capacity": 400,
     "kind": "room",
-    "access": "Teaching hall; confirm permission"
+    "access": "Teaching hall; confirm permission",
+    "retired": true
   },
   {
     "name": "The Cube",
@@ -158,16 +163,36 @@ const labInfo:RoomInfo[]=[
     "capacity": 30,
     "kind": "room",
     "access": "Multipurpose room; check reservations"
+  },
+  {
+    "name": "Micro Lab 7 (MM7)",
+    "code": "MM7",
+    "block": "Unknown",
+    "capacity": 40,
+    "kind": "lab",
+    "access": "All FCSIT students · prototype",
+    "demoCapacity": true
+  },
+  {
+    "name": "Micro Lab 8 (MM8)",
+    "code": "MM8",
+    "block": "Unknown",
+    "capacity": 40,
+    "kind": "lab",
+    "access": "All FCSIT students · prototype",
+    "demoCapacity": true
   }
 ]
 const labStart = zones.length
-zones.push(...labInfo.map(l=>({name:l.name,floor:'Block '+l.block+' FCSIT',x:0,y:0,labelAbove:false,capacity:l.capacity,bars:[20,45,70,80,65,50,70,35,30,20]})))
+zones.push(...labInfo.map(l=>({name:l.name,floor:l.block==='Unknown'?'FCSIT · block to confirm':'Block '+l.block+' FCSIT',x:0,y:0,labelAbove:false,capacity:l.capacity,bars:[20,45,70,80,65,50,70,35,30,20]})))
 // isLab is the scheduled-room predicate retained for existing submission logic.
 const isLab=(i:number)=>i>=labStart
+// Keep retired zone IDs stable for saved history; exclude them from current choices.
+const activeZone=(i:number)=>!isLab(i)||!labInfo[i-labStart]?.retired
 const isComputerLab=(i:number)=>isLab(i)&&labInfo[i-labStart].kind==='lab'
 const timetableUrl='https://fsktm.um.edu.my/fsktm/doc/undergraduate/Timetable/UGTTSEM12627.pdf'
 const officialDaysFor=(i:number,day:number)=>day>=0&&day<3&&[0,1,2,3,4,8,10,11,12,13].includes(i-labStart)
-const bookings:number[][][][]=[[[[8,14],[15,16]],[[8,16],[18,21]],[[10,11],[12,17],[18,21]],[[9,12],[14,16]],[[9,11]]],[[],[[11,12]],[[8,10],[11,12]],[[10,12]],[]],[[[14,18]],[[8,10],[11,16]],[[12,16]],[[10,12]],[]],[[[8,14],[15,16]],[[8,16],[18,21]],[[8,12],[14,17]],[[9,12],[14,16]],[]],[[[8,14]],[[8,17]],[[10,12],[14,17]],[[8,12],[14,16]],[]],[[[9,11],[14,16]],[[10,12]],[[9,12]],[[10,12],[14,16]],[]],[[[10,12]],[[14,16]],[[10,12],[14,16]],[[9,11]],[]],[[[8,10]],[[10,12],[14,16]],[[9,11]],[[10,12]],[]],[[],[[8,17]],[],[[10,11]],[]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]],[[[10,17]],[[8,16],[18,21]],[[8,10],[11,12],[14,19]],[[9,12],[14,16]],[[10,12]]],[[[10,14]],[[11,12]],[[8,13],[18,21]],[[9,12],[14,15]],[]],[[[8,16]],[[8,10],[12,18]],[[8,12],[14,21]],[[8,12],[14,16]],[[9,11]]],[[[8,10],[12,16]],[[8,10],[12,18]],[[8,10],[12,14],[15,21]],[[8,12],[14,17]],[[10,12]]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]]]
+const bookings:number[][][][]=[[[[8,14],[15,16]],[[8,16],[18,21]],[[10,11],[12,17],[18,21]],[[9,12],[14,16]],[[9,11]]],[[],[[11,12]],[[8,10],[11,12]],[[10,12]],[]],[[[14,18]],[[8,10],[11,16]],[[12,16]],[[10,12]],[]],[[[8,14],[15,16]],[[8,16],[18,21]],[[8,12],[14,17]],[[9,12],[14,16]],[]],[[[8,14]],[[8,17]],[[10,12],[14,17]],[[8,12],[14,16]],[]],[[[9,11],[14,16]],[[10,12]],[[9,12]],[[10,12],[14,16]],[]],[[[10,12]],[[14,16]],[[10,12],[14,16]],[[9,11]],[]],[[[8,10]],[[10,12],[14,16]],[[9,11]],[[10,12]],[]],[[],[[8,17]],[],[[10,11]],[]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]],[[[10,17]],[[8,16],[18,21]],[[8,10],[11,12],[14,19]],[[9,12],[14,16]],[[10,12]]],[[[10,14]],[[11,12]],[[8,13],[18,21]],[[9,12],[14,15]],[]],[[[8,16]],[[8,10],[12,18]],[[8,12],[14,21]],[[8,12],[14,16]],[[9,11]]],[[[8,10],[12,16]],[[8,10],[12,18]],[[8,10],[12,14],[15,21]],[[8,12],[14,17]],[[10,12]]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]],[[[9,12],[14,16]],[[10,12],[14,17]],[[9,11],[14,16]],[[10,12],[14,16]],[]],[[[10,12],[14,17]],[[9,12],[14,16]],[[10,12],[14,17]],[[9,12],[14,16]],[]]]
 const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 function malaysiaTime(date=new Date()){
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date)
@@ -239,9 +264,9 @@ function Status({ level }: { level: Level }) {
   return <span className="inline-flex items-center gap-1.5 rounded-full border border-current/20 bg-black/15 px-2.5 py-1 text-xs font-bold" style={{ color: colors[level] }}><span className="size-1.5 rounded-full bg-current" />{level}</span>
 }
 
-function CampusMap({ spots, selected, onSelect, full = false, matches = zones.map((_,i) => i) }: { spots: Update[]; selected: number | null; onSelect: (n: number) => void; full?: boolean; matches?: number[] }) {
-  const [blockView,setBlockView]=useState<'A'|'B'|null>(null)
-  const blockIds=(block:string)=>labInfo.map((l,j)=>({l,i:labStart+j})).filter(({l})=>l.block===block).map(({i})=>i)
+function CampusMap({ spots, selected, onSelect, full = false, matches = zones.map((_,i) => i).filter(activeZone) }: { spots: Update[]; selected: number | null; onSelect: (n: number) => void; full?: boolean; matches?: number[] }) {
+  const [blockView,setBlockView]=useState<'A'|'B'|'Unknown'|null>(null)
+  const blockIds=(block:string)=>labInfo.map((l,j)=>({l,i:labStart+j})).filter(({l,i})=>l.block===block&&activeZone(i)).map(({i})=>i)
   return <div><div className={`relative isolate overflow-hidden bg-[#d0c5f4] ${full ? 'h-[clamp(315px,48dvh,470px)]' : 'aspect-[380/270]'}`}>
     <svg preserveAspectRatio="none" viewBox="0 0 310 380" className="absolute inset-0 size-full" aria-hidden="true">
       <path d="M53 25c3 36 0 81-6 108-7 32-22 61-22 91 0 66 51 102 114 109 48 6 92 4 146 0M148 131l-9 201m47-237 18 53c7 19 17 23 30 31 9 6 12 21 15 44 3 31 4 72 8 110" fill="none" stroke="#afa4d6" strokeWidth="9" strokeLinecap="round" />
@@ -264,7 +289,8 @@ function CampusMap({ spots, selected, onSelect, full = false, matches = zones.ma
     </button>)}
     {(['A','B'] as const).map(block=>{const ids=blockIds(block),count=ids.filter(i=>matches.includes(i)).length;return <button key={block} type="button" aria-pressed={blockView===block} onClick={()=>setBlockView(prev=>prev===block?null:block)} className="absolute rounded-lg bg-[#402968] px-3 py-2 text-xs font-bold text-white shadow-md" style={{left:block==='A'?'58%':'8%',bottom:'5%',opacity:count?1:.4}}>Block {block} · {count}/{ids.length} <span aria-hidden="true">⌄</span></button>})}
   </div>
-  {blockView&&<section className="bg-[#2b233a] p-3"><div className="mb-2 flex items-center justify-between"><b className="text-sm">Block {blockView} · room directory</b><button type="button" aria-label="Close room directory" className="text-lavender p-2" onClick={()=>setBlockView(null)}><Icon name="close" size={16}/></button></div><div className="grid grid-cols-3 gap-2">{blockIds(blockView).map(i=><button key={i} type="button" disabled={!matches.includes(i)} aria-pressed={selected===i} onClick={()=>onSelect(i)} className={'flex items-center gap-1 rounded-lg border border-edge bg-panel px-2 py-3 text-xs font-bold '+(matches.includes(i)?'':'opacity-30 ')+(selected===i?'ring-2 ring-lavender':'')}><span className="size-2 shrink-0 rounded-full" style={{background:labColor(labStatus(i,malaysiaTime().day,malaysiaTime().hour))}}/>{labInfo[i-labStart].code}</button>)}</div><p className="mt-2 text-xs text-muted">Verified block assignments; indoor room positions are schematic, not a surveyed floor plan.</p><a className="mt-2 inline-block text-xs underline text-lavender" href={'https://fsktm.um.edu.my/facilities-'+blockView.toLowerCase()} target="_blank" rel="noreferrer">Official Block {blockView} facilities</a></section>}
+  <div className="bg-[#2b233a] px-3 pt-2 pb-2"><button type="button" aria-pressed={blockView==='Unknown'} onClick={()=>setBlockView(prev=>prev==='Unknown'?null:'Unknown')} className="w-full rounded-lg border border-edge bg-panel p-2 text-xs font-bold text-lavender">MM7 &amp; MM8 · block to confirm ({blockIds('Unknown').filter(i=>matches.includes(i)).length})</button></div>
+  {blockView&&<section className="bg-[#2b233a] p-3"><div className="mb-2 flex items-center justify-between"><b className="text-sm">{blockView==='Unknown'?'Labs · block to confirm':'Block '+blockView+' · room directory'}</b><button type="button" aria-label="Close room directory" className="text-lavender p-2" onClick={()=>setBlockView(null)}><Icon name="close" size={16}/></button></div><div className="grid grid-cols-3 gap-2">{blockIds(blockView).map(i=><button key={i} type="button" disabled={!matches.includes(i)} aria-pressed={selected===i} onClick={()=>onSelect(i)} className={'flex items-center gap-1 rounded-lg border border-edge bg-panel px-2 py-3 text-xs font-bold '+(matches.includes(i)?'':'opacity-30 ')+(selected===i?'ring-2 ring-lavender':'')}><span className="size-2 shrink-0 rounded-full" style={{background:labColor(labStatus(i,malaysiaTime().day,malaysiaTime().hour))}}/>{labInfo[i-labStart].code}</button>)}</div><p className="mt-2 text-xs text-muted">{blockView==='Unknown'?'MM7 and MM8 are prototype locations. Confirm actual building, capacity and bookings with faculty.':'Verified block assignments; indoor room positions are schematic, not a surveyed floor plan.'}</p>{blockView!=='Unknown'&&<a className="mt-2 inline-block text-xs underline text-lavender" href={'https://fsktm.um.edu.my/facilities-'+blockView.toLowerCase()} target="_blank" rel="noreferrer">Official Block {blockView} facilities</a>}</section>}
   </div>
 }
 
@@ -281,7 +307,7 @@ function SpotDetail({ spot, close, open, trends, subscribed, toggle }: { spot: U
     {!isLab(spot.zone)&&<><div className="mt-2 h-2 overflow-hidden rounded-full bg-black/30" role="progressbar" aria-label="Current occupancy" aria-valuenow={percent}><div className="h-full rounded-full" style={{ width: `${percent}%`, background: colors[spot.level] }} /></div>
     <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm"><b>~{zone.capacity - Math.round(zone.capacity * percent / 100)} seats available</b><span>{relative(spot.time) === 'Just now' ? 'Updated just now' : `Updated ${relative(spot.time)}`}</span></div>
     <div className="mt-4 rounded-xl bg-[#422c80] p-3"><p className="text-sm font-bold">Typical occupancy by hour</p><div className="mt-2 flex h-12 items-end gap-1.5" role="img" aria-label={`Historical occupancy from 9am to 6pm; peak at ${peak % 12 || 12}${peak >= 12 ? 'pm' : 'am'}`} >{zone.bars.map((bar, i) => <div key={i} className={`flex-1 rounded-t ${bar === Math.max(...zone.bars) ? 'bg-[#ffd080]' : 'bg-[#c9b8f5]'}`} style={{ height: `${bar}%` }} />)}</div><div className="mt-1 flex justify-between text-xs font-bold text-[#efebff]"><span>9am</span><span>12pm</span><span>3pm</span><span>6pm</span></div></div>
-    </>}{isLab(spot.zone)&&<><div className="mt-3 flex justify-between gap-2 text-sm"><b>{freeSeats(spot)??'—'} seats free</b><span className="text-xs">{spot.time===0?'Capacity estimate':'Reported estimate'}</span></div><p className="mt-2 text-xs">Access: {labInfo[spot.zone-labStart].access}</p><LabSchedule key={spot.zone} zone={spot.zone}/></>}<p className="mt-3 text-sm font-bold">Capacity: {zone.capacity} seats</p><div className="mt-2 flex flex-wrap gap-2">{zoneAmenities(spot.zone).map(a => <span key={a} className="rounded-full bg-black/20 px-2 py-1 text-xs">{a}</span>)}</div><label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={subscribed} onChange={toggle} />Notify me when available</label>{!isLab(spot.zone)&&<button className={`${secondary} mt-3 w-full`} onClick={trends}>View trends</button>}<button className={`${primary} mt-4`} disabled={isLab(spot.zone)&&labStatus(spot.zone,malaysiaTime().day,malaysiaTime().hour)==='In class'} onClick={open}><Icon name="plus" size={19} />Update This Spot</button>
+    </>}{isLab(spot.zone)&&<><div className="mt-3 flex justify-between gap-2 text-sm"><b>{freeSeats(spot)??'—'} seats free</b><span className="text-xs">{spot.time===0?'Capacity estimate':'Reported estimate'}</span></div><p className="mt-2 text-xs">Access: {labInfo[spot.zone-labStart].access}</p><LabSchedule key={spot.zone} zone={spot.zone}/></>}<p className="mt-3 text-sm font-bold">Capacity: {zone.capacity} seats {isLab(spot.zone)&&labInfo[spot.zone-labStart].demoCapacity?'(demo estimate)':''}</p><div className="mt-2 flex flex-wrap gap-2">{zoneAmenities(spot.zone).map(a => <span key={a} className="rounded-full bg-black/20 px-2 py-1 text-xs">{a}</span>)}</div><label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={subscribed} onChange={toggle} />Notify me when available</label>{!isLab(spot.zone)&&<button className={`${secondary} mt-3 w-full`} onClick={trends}>View trends</button>}<button className={`${primary} mt-4`} disabled={isLab(spot.zone)&&labStatus(spot.zone,malaysiaTime().day,malaysiaTime().hour)==='In class'} onClick={open}><Icon name="plus" size={19} />Update This Spot</button>
   </section>
 }
 
@@ -399,7 +425,7 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, co
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose() }} aria-labelledby="submit-title" className="fixed inset-x-0 top-auto bottom-[max(12px,env(safe-area-inset-bottom))] mx-auto max-h-[calc(100dvh-32px)] w-[calc(100%-28px)] max-w-[412px] overflow-y-auto rounded-[24px] border border-[#5c4977] bg-panel p-5 text-ink shadow-2xl backdrop:bg-black/75 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
     <div className="mb-4 flex items-center justify-between gap-2"><div><p className="text-xs font-extrabold tracking-widest text-lavender uppercase">Campus check-in</p><h2 id="submit-title" className="text-[26px] font-extrabold">Submit Update</h2></div><button type="button" className={iconButton} aria-label="Close update form" onClick={onClose}><Icon name="close" size={18} /></button></div>
     {phase === 'form' ? <form onSubmit={submit} className="space-y-4">
-      <label className="block text-sm font-bold">Study zone<select autoFocus value={zone} onChange={e => setZone(Number(e.target.value))} className="mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 text-sm">{zones.map((z,i) => <option value={i} key={z.name}>{z.name}</option>)}</select></label>
+      <label className="block text-sm font-bold">Study zone<select autoFocus value={zone} onChange={e => setZone(Number(e.target.value))} className="mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 text-sm">{zones.map((z,i) => activeZone(i)?<option value={i} key={z.name}>{z.name}</option>:null)}</select></label>
       {isLab(zone)&&<div className="text-sm"><LabBadge zone={zone}/><p className="mt-1 text-muted">Check access with faculty staff before using a lab.</p></div>}<fieldset><legend className="text-sm font-bold">Crowd status</legend><div className="mt-2 grid grid-cols-3 gap-2">{levels.map(l => <label key={l} className={`flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-xl border text-sm font-bold has-focus-visible:outline-2 has-focus-visible:outline-offset-2 ${l === level ? 'border-lavender bg-[#382951]' : 'border-edge bg-base'}`}><input className="sr-only" type="radio" name="level" checked={l === level} onChange={() => setLevel(l)} /><span className="size-1.5 rounded-full" style={{ background: colors[l] }} />{l}</label>)}</div></fieldset>
       <label className="block text-sm font-bold">Note <span className="font-normal text-muted">(optional)</span><input value={note} onChange={e => setNote(e.target.value)} placeholder="Anything others should know?" maxLength={120} className="mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 text-sm placeholder:text-muted" /></label>
       <div>
@@ -448,7 +474,7 @@ export default function App() {
   useEffect(()=>{if(auth !== 'student' || page !== 'home' || !prefs[0]) return; const id=window.setTimeout(()=>setBanner(true),5000); return ()=>{window.clearTimeout(id);setBanner(false)}},[auth,page,prefs[0]])
   useEffect(()=>{if(!toast)return;const id=window.setTimeout(()=>setToast(''),3500);return ()=>window.clearTimeout(id)},[toast])
   const currentTime=malaysiaTime()
-  const matches = zones.map((z,i)=>({z,i})).filter(({z,i})=>(z.name+' '+z.floor).toLowerCase().includes(query.toLowerCase().trim()) && activeFilters.every(filter=>filter==='Low crowd'?(!isLab(i)||spots[i].time>0)&&spots[i].level==='Low'&&(!isLab(i)||labStatus(i,currentTime.day,currentTime.hour)==='No scheduled class'):filter==='Computer labs'?isComputerLab(i):filter==='Lecture & meeting rooms'?isLab(i)&&!isComputerLab(i):filter==='No scheduled class'?isLab(i)&&labStatus(i,currentTime.day,currentTime.hour)==='No scheduled class':zoneAmenities(i).includes(filter==='Has power sockets'?'Sockets':filter))).map(x=>x.i)
+  const matches = zones.map((z,i)=>({z,i})).filter(({z,i})=>activeZone(i)&&(z.name+' '+z.floor).toLowerCase().includes(query.toLowerCase().trim()) && activeFilters.every(filter=>filter==='Low crowd'?(!isLab(i)||spots[i].time>0)&&spots[i].level==='Low'&&(!isLab(i)||labStatus(i,currentTime.day,currentTime.hour)==='No scheduled class'):filter==='Computer labs'?isComputerLab(i):filter==='Lecture & meeting rooms'?isLab(i)&&!isComputerLab(i):filter==='No scheduled class'?isLab(i)&&labStatus(i,currentTime.day,currentTime.hour)==='No scheduled class':zoneAmenities(i).includes(filter==='Has power sockets'?'Sockets':filter))).map(x=>x.i)
   const filterSelected=(f:string)=>f==='All'?activeFilters.length===0:activeFilters.includes(f)
   const toggleFilter=(f:string)=>{setActiveFilters(prev=>f==='All'?[]:prev.includes(f)?prev.filter(v=>v!==f):[...prev,f]);setSelected(null)}
   const openPrompt=()=>{setBanner(false);setSubmit(2);setUnread(n=>Math.max(0,n-1))}
@@ -485,7 +511,7 @@ export default function App() {
         <button onClick={() => setSubmit(defaultZone)} className="mt-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-[#594136] bg-[#2a211e] px-2.5 text-left text-sm leading-tight font-semibold text-[#ffd098]"><Icon name="bolt" size={15} />Update now to stay on the leaderboard!</button>
       </div>
       <section aria-labelledby="map-heading">
-        <div className="mb-2 flex items-end justify-between gap-2"><div><h2 id="map-heading" className="text-xl leading-tight font-extrabold tracking-tight">Find a study spot</h2><p className="mt-1 text-sm text-muted">{openCount} of {labStart} study spots have low crowds · {labInfo.length} labs & rooms</p></div><button onClick={() => navigate('map')} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-sm font-bold text-lavender hover:bg-panel">Full map <Icon name="expand" size={16} /></button></div>
+        <div className="mb-2 flex items-end justify-between gap-2"><div><h2 id="map-heading" className="text-xl leading-tight font-extrabold tracking-tight">Find a study spot</h2><p className="mt-1 text-sm text-muted">{openCount} of {labStart} study spots have low crowds · {labInfo.filter(l=>!l.retired).length} labs & rooms</p></div><button onClick={() => navigate('map')} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-sm font-bold text-lavender hover:bg-panel">Full map <Icon name="expand" size={16} /></button></div>
         <div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={i => { navigate('map'); select(i) }} /><Legend /></div>
       </section>
       <button className={`${primary} mt-4 justify-between`} onClick={() => setSubmit(defaultZone)}><span className="flex items-center gap-2"><Icon name="plus" size={20} />Submit Update</span><Icon name="arrow" size={19} /></button>
@@ -493,7 +519,7 @@ export default function App() {
     </>
   } else {
     body = <><PageTitle title={titles[page][0]} subtitle={titles[page][1]} goBack={() => { if(page==='trends'){navigate('map');select(trendZone)}else navigate('home') }} />
-      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><p className="mt-3 text-xs text-muted">Select multiple characteristics · matches all selected filters</p><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filterSelected(f)} className={secondary+(filterSelected(f)?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>toggleFilter(f)}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a study spot pin or open a block's room directory.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-1 font-bold">Matching study spots ({matches.length})</h2><p className="mb-3 text-xs text-muted">Seats free are estimates. Scheduled rooms without a recent report show capacity when no class is scheduled; entry is subject to faculty permission. Demo bookings are marked in the timetable.</p>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex min-h-8 items-center justify-between gap-2">{isLab(i)?<LabBadge zone={i}/>:<Status level={spots[i].level}/>}<span className="shrink-0 text-right text-sm font-semibold tabular-nums">{freeSeats(spots[i])===null?'—':freeSeats(spots[i])} seats free</span></div>{isLab(i)&&!officialDaysFor(i,currentTime.day)&&currentTime.day>=0&&currentTime.day<5&&<p className="mt-1 text-xs text-muted">Demo timetable</p>}</button>)}</>}
+      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><p className="mt-3 text-xs text-muted">Select multiple characteristics · matches all selected filters</p><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filterSelected(f)} className={secondary+(filterSelected(f)?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>toggleFilter(f)}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a study spot pin or open a block's room directory.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-1 font-bold">Matching study spots ({matches.length})</h2><p className="mb-3 text-xs text-muted">Seats free are estimates. Scheduled rooms without a recent report show capacity when no class is scheduled; entry is subject to faculty permission. Demo bookings are marked in the timetable. MM7/MM8 use illustrative capacity and schedule.</p>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex min-h-8 items-center justify-between gap-2">{isLab(i)?<LabBadge zone={i}/>:<Status level={spots[i].level}/>}<span className="shrink-0 text-right text-sm font-semibold tabular-nums">{freeSeats(spots[i])===null?'—':freeSeats(spots[i])} seats free</span></div>{isLab(i)&&!officialDaysFor(i,currentTime.day)&&currentTime.day>=0&&currentTime.day<5&&<p className="mt-1 text-xs text-muted">Demo timetable</p>}</button>)}</>}
       {page === 'leaderboard' && <Leaderboard ranking={ranking} />}
       {page === 'badges' && <Badges history={history} points={points} />}
       {page === 'history' && <History history={history} />}
@@ -544,7 +570,7 @@ function Admin({history,logout,notify}:{history:Update[];logout:()=>void;notify:
  const [from,setFrom]=useState(date(6)),[to,setTo]=useState(date(0)),[zone,setZone]=useState(-1),[report,setReport]=useState<{from:string;to:string;zone:number}|null>(null),[error,setError]=useState('')
  const rows=report?history.filter(u=>u.time>=new Date(report.from+'T00:00:00').getTime()&&u.time<=new Date(report.to+'T23:59:59.999').getTime()&&(report.zone===-1||u.zone===report.zone)):[] 
  const contributors=new Set(rows.map(u=>u.contributor??demoEmail)).size
- const indices=zones.map((_,i)=>i).filter(i=>report?.zone===-1||report?.zone===i)
+ const indices=zones.map((_,i)=>i).filter(i=>activeZone(i)&&(report?.zone===-1||report?.zone===i))
  const averages=indices.map(i=>{const r=rows.filter(u=>u.zone===i&&(verified(u)||u.result==='Check-in'));return r.length?Math.round(r.reduce((a,u)=>a+occupancy[u.level],0)/r.length):null})
  const pdf=()=>{
    const lines=['FCSIT Management - SpotFSKTM report',report!.from+' to '+report!.to,'Total updates: '+rows.length,'Most active contributors count: '+contributors,'Average occupancy / peak hours (sample):',...indices.map((i,j)=>zones[i].name+': '+(averages[j]===null?'N/A':averages[j]+'%')+' | 12pm-2pm | '+rows.filter(u=>u.zone===i).length+' updates')]
@@ -555,5 +581,5 @@ function Admin({history,logout,notify}:{history:Update[];logout:()=>void;notify:
    const url=URL.createObjectURL(new Blob([doc],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download='SpotFSKTM-report.pdf';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Report downloaded')
  }
  const csv=()=>{const data=['Zone,Average occupancy (%),Peak hours,Updates',...indices.map((i,j)=>[zones[i].name,averages[j]??'N/A','12pm-2pm',rows.filter(u=>u.zone===i).length].join(',')),'Total updates,'+rows.length,'Active contributors,'+contributors].join('\n');const url=URL.createObjectURL(new Blob([data],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='SpotFSKTM-report.csv';a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Report downloaded')}
- return <section className="space-y-4"><h1 className="text-2xl font-extrabold">FCSIT Management</h1><p className="text-muted text-sm">Demo report · student session data</p><form className={panel+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();if(!from||!to||from>to){setError('Choose a valid date range');return}setError('');setReport({from,to,zone})}}><label className="block">From<input type="date" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="block">To<input type="date" className={field} value={to} onChange={e=>setTo(e.target.value)}/></label><label className="block">Zone<select className={field} value={zone} onChange={e=>setZone(Number(e.target.value))}><option value={-1}>All zones</option>{zones.map((z,i)=><option key={i} value={i}>{z.name}</option>)}</select></label>{error&&<p role="alert" className="text-[#ffa1a8]">{error}</p>}<button className={primary}>Generate report</button></form>{report&&<div className={panel+' p-4 space-y-4'}><h2 className="font-extrabold">Report: {report.from} – {report.to}</h2><p>Total updates: <b>{rows.length}</b></p><h3 className="font-bold">Average occupancy per zone</h3>{indices.map((i,j)=><div key={i}><div className="flex justify-between text-sm"><span>{zones[i].name}</span><b>{averages[j]===null?'N/A':averages[j]+'%'}</b></div><div className="mt-1 h-3 bg-base rounded"><div className="h-full rounded bg-lavender" style={{width:(averages[j]??0)+'%'}}/></div></div>)}<h3 className="font-bold">Peak hours (sample)</h3><table className="w-full text-sm"><thead><tr><th className="text-left">Zone</th><th>Peak</th></tr></thead><tbody>{indices.map(i=><tr key={i}><td>{zones[i].name}</td><td className="text-center">12pm–2pm</td></tr>)}</tbody></table><p>Most active contributors count: <b>{contributors}</b></p><button className={secondary+' w-full'} onClick={pdf}>Download PDF</button><button className={secondary+' w-full'} onClick={csv}>Export CSV</button></div>}<button className={primary} onClick={logout}>Log out</button></section>
+ return <section className="space-y-4"><h1 className="text-2xl font-extrabold">FCSIT Management</h1><p className="text-muted text-sm">Demo report · student session data</p><form className={panel+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();if(!from||!to||from>to){setError('Choose a valid date range');return}setError('');setReport({from,to,zone})}}><label className="block">From<input type="date" className={field} value={from} onChange={e=>setFrom(e.target.value)}/></label><label className="block">To<input type="date" className={field} value={to} onChange={e=>setTo(e.target.value)}/></label><label className="block">Zone<select className={field} value={zone} onChange={e=>setZone(Number(e.target.value))}><option value={-1}>All zones</option>{zones.map((z,i)=>activeZone(i)?<option key={i} value={i}>{z.name}</option>:null)}</select></label>{error&&<p role="alert" className="text-[#ffa1a8]">{error}</p>}<button className={primary}>Generate report</button></form>{report&&<div className={panel+' p-4 space-y-4'}><h2 className="font-extrabold">Report: {report.from} – {report.to}</h2><p>Total updates: <b>{rows.length}</b></p><h3 className="font-bold">Average occupancy per zone</h3>{indices.map((i,j)=><div key={i}><div className="flex justify-between text-sm"><span>{zones[i].name}</span><b>{averages[j]===null?'N/A':averages[j]+'%'}</b></div><div className="mt-1 h-3 bg-base rounded"><div className="h-full rounded bg-lavender" style={{width:(averages[j]??0)+'%'}}/></div></div>)}<h3 className="font-bold">Peak hours (sample)</h3><table className="w-full text-sm"><thead><tr><th className="text-left">Zone</th><th>Peak</th></tr></thead><tbody>{indices.map(i=><tr key={i}><td>{zones[i].name}</td><td className="text-center">12pm–2pm</td></tr>)}</tbody></table><p>Most active contributors count: <b>{contributors}</b></p><button className={secondary+' w-full'} onClick={pdf}>Download PDF</button><button className={secondary+' w-full'} onClick={csv}>Export CSV</button></div>}<button className={primary} onClick={logout}>Log out</button></section>
 }
