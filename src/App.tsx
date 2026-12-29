@@ -33,11 +33,11 @@ const zones = [
   { name: 'Student Lounge', floor: 'Ground floor, Block B FCSIT', x: 113, y: 208, labelAbove: true, capacity: 32, bars: [30, 48, 68, 80, 92, 100, 78, 59, 50, 38] },
   { name: 'Logtech Room', floor: '1st floor, Block A FCSIT', x: 164, y: 227, labelAbove: false, capacity: 24, bars: [10, 18, 31, 48, 66, 72, 78, 53, 38, 18] },
   { name: 'Foyer A', floor: 'Ground floor, Block A FCSIT', x: 206, y: 227, labelAbove: true, capacity: 24, bars: [22, 38, 55, 68, 59, 42, 39, 29, 18, 12] },
-  { name: 'Embun Cafe', floor: 'Cafe seating, FCSIT campus', x: 228, y: 112, labelAbove: true, capacity: 28, bars: [18, 26, 57, 100, 88, 67, 58, 40, 31, 20] },
+  { name: 'Embun Cafe', floor: 'Cafe seating, FCSIT campus', x: 228, y: 112, labelAbove: true, capacity: 100, bars: [18, 26, 57, 100, 88, 67, 58, 40, 31, 20] },
 ]
 // Block locations: https://fsktm.um.edu.my/facilities-a and /facilities-b.
 // Seat counts: https://fsktm.um.edu.my/development. Map is schematic, not a surveyed floor plan.
-type RoomInfo={name:string;code:string;block:string;capacity:number;kind:'lab'|'room';access:string;retired?:boolean;demoCapacity?:boolean}
+type RoomInfo={name:string;code:string;block:string;capacity:number;kind:'lab'|'room'|'public';access:string;retired?:boolean;demoCapacity?:boolean}
 const labInfo:RoomInfo[]=[
   {
     "name": "Micro Lab 1 (MM1)",
@@ -161,8 +161,8 @@ const labInfo:RoomInfo[]=[
     "code": "Cube",
     "block": "A",
     "capacity": 30,
-    "kind": "room",
-    "access": "Multipurpose room; check reservations"
+    "kind": "public",
+    "access": "All FCSIT students"
   },
   {
     "name": "Micro Lab 7 (MM7)",
@@ -184,15 +184,14 @@ const labInfo:RoomInfo[]=[
   }
 ]
 const labStart = zones.length
-zones.push(...labInfo.map(l=>({name:l.name,floor:'Block '+l.block+' FCSIT',x:0,y:0,labelAbove:false,capacity:l.capacity,bars:[20,45,70,80,65,50,70,35,30,20]})))
+zones.push(...labInfo.map(l=>({name:l.name,floor:l.kind==='public'?'Public study area, Block '+l.block+' FCSIT':'Block '+l.block+' FCSIT',x:l.kind==='public'?220:0,y:l.kind==='public'?174:0,labelAbove:l.kind==='public',capacity:l.capacity,bars:l.kind==='public'?[18,30,48,68,76,58,45,35,22,15]:[20,45,70,80,65,50,70,35,30,20]})))
 // isLab is the scheduled-room predicate retained for existing submission logic.
-const isLab=(i:number)=>i>=labStart
-// Keep retired zone IDs stable for saved history; exclude them from current choices.
-const activeZone=(i:number)=>!isLab(i)||!labInfo[i-labStart]?.retired
+const isLab=(i:number)=>i>=labStart&&labInfo[i-labStart]?.kind!=='public'
+// Preserve zone indices for saved records, including The Cube and retired rooms.
+const activeZone=(i:number)=>i>=0&&i<zones.length&&(i<labStart||!labInfo[i-labStart]?.retired)
+const publicZone=(i:number)=>activeZone(i)&&!isLab(i)
 const isComputerLab=(i:number)=>isLab(i)&&labInfo[i-labStart].kind==='lab'
-const timetableUrl='https://fsktm.um.edu.my/fsktm/doc/undergraduate/Timetable/UGTTSEM12627.pdf'
-const officialDaysFor=(i:number,day:number)=>day>=0&&day<3&&[0,1,2,3,4,8,10,11,12,13].includes(i-labStart)
-const bookings:number[][][][]=[[[[8,14],[15,16]],[[8,16],[18,21]],[[10,11],[12,17],[18,21]],[[9,12],[14,16]],[[9,11]]],[[],[[11,12]],[[8,10],[11,12]],[[10,12]],[]],[[[14,18]],[[8,10],[11,16]],[[12,16]],[[10,12]],[]],[[[8,14],[15,16]],[[8,16],[18,21]],[[8,12],[14,17]],[[9,12],[14,16]],[]],[[[8,14]],[[8,17]],[[10,12],[14,17]],[[8,12],[14,16]],[]],[[[9,11],[14,16]],[[10,12]],[[9,12]],[[10,12],[14,16]],[]],[[[10,12]],[[14,16]],[[10,12],[14,16]],[[9,11]],[]],[[[8,10]],[[10,12],[14,16]],[[9,11]],[[10,12]],[]],[[],[[8,17]],[],[[10,11]],[]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]],[[[10,17]],[[8,16],[18,21]],[[8,10],[11,12],[14,19]],[[9,12],[14,16]],[[10,12]]],[[[10,14]],[[11,12]],[[8,13],[18,21]],[[9,12],[14,15]],[]],[[[8,16]],[[8,10],[12,18]],[[8,12],[14,21]],[[8,12],[14,16]],[[9,11]]],[[[8,10],[12,16]],[[8,10],[12,18]],[[8,10],[12,14],[15,21]],[[8,12],[14,17]],[[10,12]]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]],[[[9,12],[14,16]],[[10,12],[14,17]],[[9,11],[14,16]],[[10,12],[14,16]],[]],[[[10,12],[14,17]],[[9,12],[14,16]],[[10,12],[14,17]],[[9,12],[14,16]],[]]]
+const bookings:number[][][][]=[[[[8,14],[15,16]],[[8,16],[18,21]],[[10,11],[12,17],[18,21]],[[9,12],[14,16]],[[9,11]]],[[],[[11,12]],[[8,10],[11,12]],[[10,12]],[]],[[[14,18]],[[8,10],[11,16]],[[12,16]],[[10,12]],[]],[[[8,14],[15,16]],[[8,16],[18,21]],[[8,12],[14,17]],[[9,12],[14,16]],[]],[[[8,14]],[[8,17]],[[10,12],[14,17]],[[8,12],[14,16]],[]],[[[9,11],[14,16]],[[10,12]],[[9,12]],[[10,12],[14,16]],[]],[[[10,12]],[[14,16]],[[10,12],[14,16]],[[9,11]],[]],[[[8,10]],[[10,12],[14,16]],[[9,11]],[[10,12]],[]],[[],[[8,17]],[],[[10,11]],[]],[[[10,12]],[[14,16]],[[10,12]],[[14,16]],[]],[[[10,17]],[[8,16],[18,21]],[[8,10],[11,12],[14,19]],[[9,12],[14,16]],[[10,12]]],[[[10,14]],[[11,12]],[[8,13],[18,21]],[[9,12],[14,15]],[]],[[[8,16]],[[8,10],[12,18]],[[8,12],[14,21]],[[8,12],[14,16]],[[9,11]]],[[[8,10],[12,16]],[[8,10],[12,18]],[[8,10],[12,14],[15,21]],[[8,12],[14,17]],[[10,12]]],[[],[],[],[],[]],[[[9,12],[14,16]],[[10,12],[14,17]],[[9,11],[14,16]],[[10,12],[14,16]],[]],[[[10,12],[14,17]],[[9,12],[14,16]],[[10,12],[14,17]],[[9,12],[14,16]],[]]]
 const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 function malaysiaTime(date=new Date()){
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date)
@@ -211,7 +210,7 @@ function LabSchedule({zone}:{zone:number}){
  const blocks:{start:number;end:number;status:LabStatus}[]=[]
  for(let h=8;h<22;h++){const status=labStatus(zone,day,h),last=blocks[blocks.length-1];if(last?.status===status)last.end=h+1;else blocks.push({start:h,end:h+1,status})}
  const fmt=(h:number)=>String(h).padStart(2,'0')+':00'
- return <section className="mt-4 rounded-xl bg-[#422c80] p-3 space-y-3"><h3 className="font-bold">Weekly availability (MYT)</h3><div className="grid grid-cols-5 gap-1">{days.slice(0,5).map((d,i)=><button key={d} type="button" aria-pressed={day===i} className={'rounded-lg px-1 py-2 text-xs font-bold '+(day===i?'bg-lavender text-[#251640]':'bg-black/20 text-white')} onClick={()=>setDay(i)}>{d}</button>)}</div>{blocks.map(b=><div key={b.start} className="flex justify-between items-center gap-2 text-xs"><span>{fmt(b.start)}–{fmt(b.end)}</span><b style={{color:labColor(b.status)}}>{b.status}</b></div>)}<p className="text-xs text-[#f0e9ff]">{officialDaysFor(zone,day)?"Class timetable":"Planned timetable"} · Subject to room availability.</p><a className="text-sm underline" href={timetableUrl} target="_blank" rel="noreferrer">View class timetable</a></section>
+ return <section className="mt-4 rounded-xl bg-[#422c80] p-3 space-y-3"><h3 className="font-bold">Weekly availability (MYT)</h3><div className="grid grid-cols-5 gap-1">{days.slice(0,5).map((d,i)=><button key={d} type="button" aria-pressed={day===i} className={'rounded-lg px-1 py-2 text-xs font-bold '+(day===i?'bg-lavender text-[#251640]':'bg-black/20 text-white')} onClick={()=>setDay(i)}>{d}</button>)}</div>{blocks.map(b=><div key={b.start} className="flex justify-between items-center gap-2 text-xs"><span>{fmt(b.start)}–{fmt(b.end)}</span><b style={{color:labColor(b.status)}}>{b.status}</b></div>)}</section>
 }
 const defaultZone = zones.findIndex(zone => zone.name === 'Foyer A')
 type Result = 'Verified' | 'Unverified' | 'Pending' | 'Check-in'
@@ -221,7 +220,7 @@ const verified = (u: Update) => !u.result || u.result === 'Verified'
 const amenities = [['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Quiet'],['Wi-Fi','Sockets','Quiet'],['Wi-Fi','Group discussion']]
 const filters = ['All','Low crowd','Quiet','Group discussion','Has power sockets','Computer labs','Lecture & meeting rooms','No scheduled class']
 const labAmenities=['Wi-Fi','Sockets','Computers']
-const zoneAmenities=(i:number)=>isComputerLab(i)?labAmenities:isLab(i)?['Wi-Fi',...(labInfo[i-labStart].code==='BK2'||labInfo[i-labStart].code==='Cube'?['Group discussion']:[])]:amenities[i]
+const zoneAmenities=(i:number)=>i>=labStart&&labInfo[i-labStart].kind==='public'?['Wi-Fi','Group discussion']:isComputerLab(i)?labAmenities:isLab(i)?['Wi-Fi',...(labInfo[i-labStart].code==='BK2'?['Group discussion']:[])]:amenities[i]
 const field = 'mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 py-2 text-sm'
 const secondary = 'min-h-11 rounded-xl border border-edge bg-panel px-3 py-2 text-sm font-bold text-lavender'
 const minutesAgo = (n: number) => Date.now() - n * 60_000
@@ -230,7 +229,7 @@ const initialSpots: Update[] = [
   { zone: 2, level: 'Low', time: minutesAgo(30) }, { zone: 3, level: 'Low', time: minutesAgo(2) },
   { zone: 4, level: 'Moderate', time: minutesAgo(6) },
 ]
-initialSpots.push(...labInfo.map((_,i):Update=>({zone:labStart+i,level:'Low',time:0})))
+initialSpots.push(...labInfo.map((l,i):Update=>({zone:labStart+i,level:'Low',time:l.kind==='public'?minutesAgo(5):0})))
 const initialHistory: Update[] = [
   { zone: 0, level: 'Moderate', time: minutesAgo(72) }, { zone: 3, level: 'Low', time: minutesAgo(1530) },
   { zone: 1, level: 'Crowded', time: minutesAgo(2850) }, { zone: 2, level: 'Low', time: minutesAgo(4430) },
@@ -266,7 +265,7 @@ function Status({ level }: { level: Level }) {
 
 function CampusMap({ spots, selected, onSelect, full = false, matches = zones.map((_,i) => i).filter(activeZone) }: { spots: Update[]; selected: number | null; onSelect: (n: number) => void; full?: boolean; matches?: number[] }) {
   const [blockView,setBlockView]=useState<'A'|'B'|null>(null)
-  const blockIds=(block:string)=>labInfo.map((l,j)=>({l,i:labStart+j})).filter(({l,i})=>l.block===block&&activeZone(i)).map(({i})=>i)
+  const blockIds=(block:string)=>labInfo.map((l,j)=>({l,i:labStart+j})).filter(({l,i})=>l.block===block&&activeZone(i)&&isLab(i)).map(({i})=>i)
   return <div><div className={`relative isolate overflow-hidden bg-[#d0c5f4] ${full ? 'h-[clamp(315px,48dvh,470px)]' : 'aspect-[380/270]'}`}>
     <svg preserveAspectRatio="none" viewBox="0 0 310 380" className="absolute inset-0 size-full" aria-hidden="true">
       <path d="M53 25c3 36 0 81-6 108-7 32-22 61-22 91 0 66 51 102 114 109 48 6 92 4 146 0M148 131l-9 201m47-237 18 53c7 19 17 23 30 31 9 6 12 21 15 44 3 31 4 72 8 110" fill="none" stroke="#afa4d6" strokeWidth="9" strokeLinecap="round" />
@@ -283,13 +282,13 @@ function CampusMap({ spots, selected, onSelect, full = false, matches = zones.ma
       </g>
     </svg>
     <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/50 bg-[#ebe1fb] px-2.5 py-1 text-xs font-extrabold text-[#4c336e]">FSKTM CAMPUS</div>
-    {zones.slice(0,labStart).map((zone, i) => <button key={zone.name} type="button" aria-label={`${zone.name}, ${spots[i].level} crowd`} aria-pressed={selected === i} disabled={!matches.includes(i)} onClick={() => onSelect(i)} className={`group absolute flex min-h-11 min-w-11 -translate-x-1/2 items-center gap-0.5 rounded-xl focus-visible:z-10 focus-visible:outline-[#291646] ${zone.labelAbove ? 'mt-3 -translate-y-full flex-col-reverse justify-start' : '-mt-3 flex-col justify-start'} ${selected === i ? 'z-10' : ''}`} style={{ left: `${zone.x / 310 * 100}%`, top: `${zone.y / 380 * 100}%`, opacity: matches.includes(i) ? 1 : 0.25 }}>
+    {zones.map((zone,i)=>({zone,i})).filter(({i})=>publicZone(i)).map(({zone,i}) => <button key={zone.name} type="button" aria-label={`${zone.name}, ${spots[i].level} crowd`} aria-pressed={selected === i} disabled={!matches.includes(i)} onClick={() => onSelect(i)} className={`group absolute flex min-h-11 min-w-11 -translate-x-1/2 items-center gap-0.5 rounded-xl focus-visible:z-10 focus-visible:outline-[#291646] ${zone.labelAbove ? 'mt-3 -translate-y-full flex-col-reverse justify-start' : '-mt-3 flex-col justify-start'} ${selected === i ? 'z-10' : ''}`} style={{ left: `${zone.x / 310 * 100}%`, top: `${zone.y / 380 * 100}%`, opacity: matches.includes(i) ? 1 : 0.25 }}>
       <span className={`grid size-6 shrink-0 place-items-center rounded-full border border-[#402968] text-[#262037] shadow-sm transition-transform group-hover:scale-110 ${selected === i ? 'ring-2 ring-white' : ''}`} style={{ background: colors[spots[i].level] }}><Icon name="pin" size={15} /></span>
       <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs leading-4 font-extrabold shadow-sm ${zone.name === 'Foyer B' ? '-translate-x-3' : ''} ${selected === i ? 'bg-[#402568] text-white' : 'bg-[#f6efff] text-[#321b51]'}`}>{zone.name}</span>
     </button>)}
     {(['A','B'] as const).map(block=>{const ids=blockIds(block),count=ids.filter(i=>matches.includes(i)).length;return <button key={block} type="button" aria-pressed={blockView===block} onClick={()=>setBlockView(prev=>prev===block?null:block)} className="absolute rounded-lg bg-[#402968] px-3 py-2 text-xs font-bold text-white shadow-md" style={{left:block==='A'?'58%':'8%',bottom:'5%',opacity:count?1:.4}}>Block {block} · {count}/{ids.length} <span aria-hidden="true">⌄</span></button>})}
   </div>
-  {blockView&&<section className="bg-[#2b233a] p-3"><div className="mb-2 flex items-center justify-between"><b className="text-sm">Block {blockView} · room directory</b><button type="button" aria-label="Close room directory" className="text-lavender p-2" onClick={()=>setBlockView(null)}><Icon name="close" size={16}/></button></div><div className="grid grid-cols-3 gap-2">{blockIds(blockView).map(i=><button key={i} type="button" disabled={!matches.includes(i)} aria-pressed={selected===i} onClick={()=>onSelect(i)} className={'flex items-center gap-1 rounded-lg border border-edge bg-panel px-2 py-3 text-xs font-bold '+(matches.includes(i)?'':'opacity-30 ')+(selected===i?'ring-2 ring-lavender':'')}><span className="size-2 shrink-0 rounded-full" style={{background:labColor(labStatus(i,malaysiaTime().day,malaysiaTime().hour))}}/>{labInfo[i-labStart].code}</button>)}</div></section>}
+  {blockView&&<section className="bg-[#2b233a] p-3"><div className="mb-2 flex items-center justify-between"><b className="text-sm">Block {blockView}</b><button type="button" aria-label="Close block" className="text-lavender p-2" onClick={()=>setBlockView(null)}><Icon name="close" size={16}/></button></div><div className="grid grid-cols-3 gap-2">{blockIds(blockView).map(i=><button key={i} type="button" disabled={!matches.includes(i)} aria-pressed={selected===i} onClick={()=>onSelect(i)} className={'flex items-center gap-1 rounded-lg border border-edge bg-panel px-2 py-3 text-xs font-bold '+(matches.includes(i)?'':'opacity-30 ')+(selected===i?'ring-2 ring-lavender':'')}><span className="size-2 shrink-0 rounded-full" style={{background:labColor(labStatus(i,malaysiaTime().day,malaysiaTime().hour))}}/>{labInfo[i-labStart].code}</button>)}</div></section>}
   </div>
 }
 
@@ -500,7 +499,9 @@ export default function App() {
     badges: ['Badges & Achievements', 'Earn badges by sharing updates.'], history: ['Your Update History', 'Your campus check-ins and reports.'],
     settings: ['Profile & Settings', 'Your student profile and preferences.'], notifications:['Notifications','Campus updates and availability alerts.'], trends:[zones[trendZone].name+' Trends','Typical crowd levels'],
   }
-  const openCount = spots.filter(s => !isLab(s.zone)&&s.level === 'Low').length
+  const openCount = spots.filter(s => publicZone(s.zone)&&s.level === 'Low').length
+  const publicCount=zones.filter((_,i)=>publicZone(i)).length
+  const scheduledCount=zones.filter((_,i)=>activeZone(i)&&isLab(i)).length
   let body: ReactNode
   if (page === 'home') {
     body = <>
@@ -510,7 +511,7 @@ export default function App() {
         <button onClick={() => setSubmit(defaultZone)} className="mt-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-[#594136] bg-[#2a211e] px-2.5 text-left text-sm leading-tight font-semibold text-[#ffd098]"><Icon name="bolt" size={15} />Update now to stay on the leaderboard!</button>
       </div>
       <section aria-labelledby="map-heading">
-        <div className="mb-2 flex items-end justify-between gap-2"><div><h2 id="map-heading" className="text-xl leading-tight font-extrabold tracking-tight">Find a study spot</h2><p className="mt-1 text-sm text-muted">{openCount} of {labStart} study spots have low crowds · {labInfo.filter(l=>!l.retired).length} labs & rooms</p></div><button onClick={() => navigate('map')} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-sm font-bold text-lavender hover:bg-panel">Full map <Icon name="expand" size={16} /></button></div>
+        <div className="mb-2 flex items-end justify-between gap-2"><div><h2 id="map-heading" className="text-xl leading-tight font-extrabold tracking-tight">Find a study spot</h2><p className="mt-1 text-sm text-muted">{openCount} of {publicCount} study spots have low crowds · {scheduledCount} labs & rooms</p></div><button onClick={() => navigate('map')} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-sm font-bold text-lavender hover:bg-panel">Full map <Icon name="expand" size={16} /></button></div>
         <div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={i => { navigate('map'); select(i) }} /><Legend /></div>
       </section>
       <button className={`${primary} mt-4 justify-between`} onClick={() => setSubmit(defaultZone)}><span className="flex items-center gap-2"><Icon name="plus" size={20} />Submit Update</span><Icon name="arrow" size={19} /></button>
@@ -518,7 +519,7 @@ export default function App() {
     </>
   } else {
     body = <><PageTitle title={titles[page][0]} subtitle={titles[page][1]} goBack={() => { if(page==='trends'){navigate('map');select(trendZone)}else navigate('home') }} />
-      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><p className="mt-3 text-xs text-muted">Select multiple characteristics · matches all selected filters</p><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filterSelected(f)} className={secondary+(filterSelected(f)?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>toggleFilter(f)}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a study spot pin or open a block's room directory.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-1 font-bold">Matching study spots ({matches.length})</h2>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex min-h-8 items-center justify-between gap-2">{isLab(i)?<LabBadge zone={i}/>:<Status level={spots[i].level}/>}<span className="shrink-0 text-right text-sm font-semibold tabular-nums">{freeSeats(spots[i])===null?'—':freeSeats(spots[i])} seats free</span></div></button>)}</>}
+      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><p className="mt-3 text-xs text-muted">Select multiple characteristics · matches all selected filters</p><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filterSelected(f)} className={secondary+(filterSelected(f)?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>toggleFilter(f)}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a study spot or select a block.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-1 font-bold">Matching study spots ({matches.length})</h2>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex min-h-8 items-center justify-between gap-2">{isLab(i)?<LabBadge zone={i}/>:<Status level={spots[i].level}/>}<span className="shrink-0 text-right text-sm font-semibold tabular-nums">{freeSeats(spots[i])===null?'—':freeSeats(spots[i])} seats free</span></div></button>)}</>}
       {page === 'leaderboard' && <Leaderboard ranking={ranking} />}
       {page === 'badges' && <Badges history={history} points={points} />}
       {page === 'history' && <History history={history} />}
