@@ -215,6 +215,15 @@ function LabSchedule({zone}:{zone:number}){
 const defaultZone = zones.findIndex(zone => zone.name === 'Foyer A')
 type Result = 'Verified' | 'Unverified' | 'Pending' | 'Check-in'
 type Update = { zone: number; level: Level; time: number; note?: string; result?: Result; contributor?: string }
+const QUICK_CHECK_IN_COOLDOWN_MS=60*60*1000
+function nextQuickCheckInAt(history:Update[]):number{
+  const last=history.reduce((latest,u)=>u.result==='Check-in'?Math.max(latest,u.time):latest,0)
+  return last?last+QUICK_CHECK_IN_COOLDOWN_MS:0
+}
+function cooldownLabel(ms:number):string{
+  const seconds=Math.max(0,Math.ceil(ms/1000))
+  return String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')
+}
 const earned = (u: Update) => !u.result || u.result === 'Verified' ? 20 : u.result === 'Check-in' ? 5 : 0
 const verified = (u: Update) => !u.result || u.result === 'Verified'
 const amenities = [['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Quiet'],['Wi-Fi','Sockets','Quiet'],['Wi-Fi','Group discussion']]
@@ -366,16 +375,22 @@ function Settings({ points, count, prefs, toggle, name }: { points: number; coun
   return <><section className={`${panel} p-4`}><div className="flex items-center gap-3"><Avatar initials={initialsFor(name)} color={me.color} big /><div><h2 className="text-xl font-extrabold">{name}</h2><span className="mt-1 inline-block rounded-full bg-[#34274b] px-2 py-1 text-xs font-bold text-lavender">FCSIT Student</span></div></div><dl className="mt-4 grid grid-cols-2 gap-2">{[[points, 'Total points'], [count, 'Verified uploads']].map(([value,label]) => <div key={label} className="rounded-xl bg-[#2b233a] p-3"><dd className="text-xl font-extrabold text-lavender">{value}</dd><dt className="text-sm text-muted">{label}</dt></div>)}</dl></section><h2 className="mt-6 mb-2 font-extrabold">Preferences</h2><div className={`${panel} divide-y divide-edge`}>{settings.map((item, i) => <div key={item.name} className="flex items-center gap-3 p-3"><span className="text-lavender"><Icon name={item.icon} size={19} /></span><div className="min-w-0 flex-1"><p className="text-sm font-bold">{item.name}</p><p className="mt-0.5 text-sm text-muted">{item.desc}</p></div><button type="button" role="switch" aria-label={item.name} aria-checked={prefs[i]} onClick={() => toggle(i)} className="group grid min-h-11 w-12 shrink-0 place-items-center rounded-full"><span className={`relative h-6 w-11 rounded-full transition-colors ${prefs[i] ? 'bg-lavender' : 'bg-[#5a5265]'}`}><span className={`absolute top-1 left-1 size-4 rounded-full transition-transform ${prefs[i] ? 'translate-x-5 bg-[#2f204b]' : 'bg-white'}`} /></span></button></div>)}</div><p className="mt-3 text-sm text-muted">Preferences apply to this session.</p></>
 }
 
-function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, consent, grant }: { initialZone: number; initialLevel: Level; onClose: () => void; onCommit: (update: Update) => void; outage: boolean; consent: boolean; grant: () => void }) {
+function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, consent, grant, nextCheckInAt }: { initialZone: number; initialLevel: Level; onClose: () => void; onCommit: (update: Update) => boolean; outage: boolean; consent: boolean; grant: () => void; nextCheckInAt: number }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const objectUrl = useRef<string | null>(null)
   const timer = useRef<number | null>(null)
   const [zone, setZone] = useState(initialZone), [level, setLevel] = useState<Level>(initialLevel)
   const [note, setNote] = useState('')
-  const [result,setResult] = useState<Result>('Verified'), [unrelated,setUnrelated] = useState(false), [consentAction,setConsentAction] = useState<'device'|'sample'|'unrelated'|null>(null), [agree,setAgree] = useState(false)
+  const [result,setResult] = useState<Result>('Verified'), [showConsent,setShowConsent] = useState(false), [agree,setAgree] = useState(false)
   const [photo, setPhoto] = useState<{ url: string; name: string } | null>(null)
-  const [photoFailed, setPhotoFailed] = useState(false), [photoError, setPhotoError] = useState('')
+  const [photoReady,setPhotoReady] = useState(false), [photoFailed, setPhotoFailed] = useState(false), [photoError, setPhotoError] = useState('')
+  const [clock,setClock]=useState(Date.now)
+  const [checkInError,setCheckInError]=useState('')
+  const completed=useRef(false)
+  const remaining=Math.max(0,nextCheckInAt-clock)
+  const classInProgress=isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class'
+  useEffect(()=>{const id=window.setInterval(()=>setClock(Date.now()),1000);return()=>window.clearInterval(id)},[])
   const [phase, setPhase] = useState<'form' | 'loading' | 'done'>('form')
   useEffect(() => {
     dialog.current?.showModal()
@@ -387,37 +402,44 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, co
   useEffect(() => {
     if (phase !== 'form') dialog.current?.querySelector<HTMLElement>('[data-phase-focus]')?.focus()
   }, [phase])
-  const selectPhoto = (file?: File) => {
-    if (file && (!file.size || !(file.type.startsWith('image/') || (!file.type && /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i.test(file.name))))) {
-      setPhotoError('Choose a non-empty image file.')
+  const selectPhoto = (file: File) => {
+    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
+    objectUrl.current=null;setPhoto(null);setPhotoReady(false);setPhotoFailed(false);setPhotoError('')
+    if (!file.size || !(/^(image\/(jpeg|png|webp|gif|avif|heic|heif|bmp))$/i.test(file.type) || (!file.type && /\.(jpe?g|png|webp|gif|avif|heic|heif|bmp)$/i.test(file.name)))) {
+      setPhotoError('Choose a valid image file.')
       return
     }
-    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
-    objectUrl.current = file ? URL.createObjectURL(file) : null
-    setPhoto({ url: objectUrl.current ?? '/study-preview.jpg', name: file?.name ?? 'Sample study-area photo' })
-    setPhotoFailed(false)
-    setPhotoError('')
+    objectUrl.current=URL.createObjectURL(file)
+    setPhoto({url:objectUrl.current,name:file.name})
   }
-  const choose = (action: 'device'|'sample'|'unrelated') => {
-    if (!consent) { setConsentAction(action); return }
-    performChoose(action)
-  }
-  const performChoose = (action: 'device'|'sample'|'unrelated') => {
-    if (action === 'device') { photoInput.current?.click(); return }
-    setUnrelated(action === 'unrelated'); selectPhoto()
-    if (action === 'unrelated') setPhoto({url:'',name:'Unrelated sample photo'})
+  const choose = () => {
+    if (!consent) { setShowConsent(true); return }
+    photoInput.current?.click()
   }
   const finish = (r: Result) => {
+    if(completed.current)return
+    const accepted=onCommit({zone,level,time:Date.now(),note:note.trim(),result:r})
+    if(!accepted){
+      setClock(Date.now())
+      if(r==='Check-in')setCheckInError('Quick check-in is limited to once every hour across all locations.')
+      else setPhotoError('Unable to submit the update. Please try again.')
+      setPhase('form');return
+    }
+    completed.current=true
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
-    objectUrl.current = null; setPhoto(null); setResult(r)
-    onCommit({zone,level,time:Date.now(),note:note.trim(),result:r}); setPhase('done')
+    objectUrl.current = null; setPhoto(null); setPhotoReady(false); setResult(r); setPhase('done')
+  }
+  const quickCheckIn=()=>{
+    if(phase!=='form'||completed.current||classInProgress)return
+    if(nextCheckInAt>Date.now()){setClock(Date.now());setCheckInError('Please wait until your next check-in is available.');return}
+    finish('Check-in')
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!photo || phase !== 'form') return
+    if (!photo || !photoReady || photoFailed || phase !== 'form' || completed.current || timer.current!==null) return
     if(isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class'){setPhotoError('This lab is scheduled for class. Choose another zone.');return}
     setPhase('loading')
-    timer.current = window.setTimeout(() => finish(outage ? 'Pending' : unrelated ? 'Unverified' : 'Verified'), 2000)
+    timer.current = window.setTimeout(() => {timer.current=null;finish(outage ? 'Pending' : 'Verified')}, 2000)
   }
   const detected = Math.round(zones[zone].capacity * occupancy[level] / 100)
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose() }} aria-labelledby="submit-title" className="fixed inset-x-0 top-auto bottom-[max(12px,env(safe-area-inset-bottom))] mx-auto max-h-[calc(100dvh-32px)] w-[calc(100%-28px)] max-w-[412px] overflow-y-auto rounded-[24px] border border-[#5c4977] bg-panel p-5 text-ink shadow-2xl backdrop:bg-black/75 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
@@ -429,21 +451,19 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, co
       <div>
         <p className="mb-2 text-sm font-bold">Study-area photo</p>
         {photo && <figure className="mb-2 overflow-hidden rounded-xl bg-[#34274b]">
-          {photoFailed || unrelated ? <p className="px-3 pt-3 text-sm text-lavender">Photo preview unavailable.</p> : <img key={photo.url} src={photo.url} alt="Selected study-area photo preview" onError={() => setPhotoFailed(true)} className="h-32 w-full object-contain" />}
+          {photoFailed ? <p className="px-3 pt-3 text-sm text-[#ffa1a8]">Unable to open this image. Please choose a different photo.</p> : <img key={photo.url} src={photo.url} alt="Selected study-area photo preview" onLoad={()=>setPhotoReady(true)} onError={() => {setPhotoReady(false);setPhotoFailed(true);setPhotoError('This image cannot be read. Try a JPG, PNG or WebP file.')}} className="h-32 w-full object-contain" />}
           <figcaption className="flex items-center gap-2 px-3 py-2 text-sm text-lavender" role="status"><Icon name="check" size={16} /><span className="min-w-0 break-all">{photo.name}</span></figcaption>
         </figure>}
-        <input ref={photoInput} type="file" accept="image/*" hidden onChange={event => {
+        <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif,image/bmp,.jpg,.jpeg,.png,.webp,.heic,.heif" hidden onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
-          if (file) { setUnrelated(false); selectPhoto(file) }
+          if (file) selectPhoto(file)
         }} />
-        <button type="button" onClick={() => choose('device')} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#a088ce] bg-[#2d233d] px-2 text-sm font-bold text-lavender hover:bg-[#3b2c51]"><Icon name="camera" size={18} />{photo ? 'Choose a different photo' : 'Choose photo from device'}</button>
+        <button type="button" onClick={choose} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#a088ce] bg-[#2d233d] px-2 text-sm font-bold text-lavender hover:bg-[#3b2c51]"><Icon name="camera" size={18} />{photo ? 'Choose a different photo' : 'Choose photo from device'}</button>
         {photoError && <p role="alert" className="mt-2 text-sm text-[#ffa1a8]">{photoError}</p>}
-        {!photo && <button type="button" onClick={() => choose('sample')} className="min-h-11 rounded-xl px-2 text-sm font-bold text-lavender hover:bg-[#312647]">Use sample photo instead</button>}
       </div>
-      <button type="button" className={secondary} onClick={() => choose('unrelated')}>Use unrelated sample photo</button>
-      {consentAction && <section role="group" aria-label="Photo privacy consent" className={panel + ' p-4 space-y-3'}><h3 className="font-extrabold">Photo privacy consent</h3><p className="text-sm">Your photo is only used to estimate how crowded the zone is and is deleted right after analysis. Please avoid capturing faces. (PDPA 2010)</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)}/>I understand and agree</label><button type="button" className={primary} disabled={!agree} onClick={()=>{grant(); performChoose(consentAction); setConsentAction(null)}}>Continue</button><button type="button" className={secondary} onClick={()=>setConsentAction(null)}>Cancel</button></section>}
-      <p className="text-sm text-muted">Your photo stays on this device. Verification is simulated.</p><button type="button" className={secondary + ' w-full'} disabled={isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class'} onClick={()=>finish('Check-in')}>Quick check-in (no photo) · +5 pts</button><button className={primary} disabled={!photo||(isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class')}><Icon name="spark" size={18} />Analyze &amp; Submit</button>
+      {showConsent && <section role="group" aria-label="Photo privacy consent" className={panel + ' p-4 space-y-3'}><h3 className="font-extrabold">Photo privacy consent</h3><p className="text-sm">Your photo is only used to estimate how crowded the zone is and is deleted right after analysis. Please avoid capturing faces. (PDPA 2010)</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)}/>I understand and agree</label><button type="button" className={primary} disabled={!agree} onClick={()=>{grant();setShowConsent(false);photoInput.current?.click()}}>Continue</button><button type="button" className={secondary} onClick={()=>setShowConsent(false)}>Cancel</button></section>}
+      <p className="text-xs text-muted">Choose a photo of the selected study area. Photo verification runs locally in prototype mode.</p><div className="space-y-1.5"><button type="button" className={secondary + ' w-full disabled:opacity-50 disabled:cursor-not-allowed'} disabled={classInProgress||remaining>0} onClick={quickCheckIn}>{remaining>0?<><Icon name="clock" size={16}/> Next check-in in {cooldownLabel(remaining)}</>:'Quick check-in (no photo) · +5 pts'}</button><p className="text-xs text-muted text-center">One quick check-in per hour across all locations.</p>{checkInError&&remaining===0&&<p role="alert" className="text-xs text-[#ffa1a8]">{checkInError}</p>}</div><button className={primary} disabled={!photo||!photoReady||photoFailed||classInProgress}><Icon name="spark" size={18} />Analyze &amp; Submit</button>
     </form> : phase === 'loading' ? <div role="status" tabIndex={-1} data-phase-focus className="flex min-h-48 flex-col items-center justify-center gap-3 text-center"><span className="size-10 animate-spin rounded-full border-[3px] border-[#4e3b6c] border-t-lavender" /><p className="font-bold">AI VLM analyzing photo...</p><p className="text-sm text-muted">Simulating a photo verification.</p></div> : <div tabIndex={-1} data-phase-focus><div className="rounded-[18px] border border-[#8271b5] bg-[#35264f] p-4"><span className="mb-3 grid size-10 place-items-center rounded-full " style={{background:result === "Verified" || result === "Check-in" ? "#78e4b1" : "#ffa1a8",color:"#251640"}}><Icon name={result === "Verified" || result === "Check-in" ? "check" : "clock"} /></span><h3 className="font-extrabold">{result}: {zones[zone].name}</h3>{result === 'Verified' ? <><p>~{detected} students detected, {zones[zone].capacity-detected} empty seats.</p><p className="text-lavender font-bold">+20 points earned!</p><p>🔒 Photo deleted after analysis</p></> : result === 'Unverified' ? <p className="text-[#ffa1a8]">Couldn't verify this photo – it doesn't look like {zones[zone].name}. No points awarded.</p> : result === 'Pending' ? <p>AI analysis is busy. Your report is saved as Pending and will be checked soon.</p> : <p>Check-in · +5 pts</p>}</div><button type="button" className={`${primary} mt-4`} onClick={onClose}>Done</button></div>}
   </dialog>
 }
@@ -490,9 +510,18 @@ export default function App() {
     setSelected(i)
     window.requestAnimationFrame(() => detail.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
   }
-  const commit = (update: Update) => {
+  const commit = (update: Update):boolean => {
+    // Re-read persisted records before awarding points, including across tabs.
+    const stored=readAccounts()
+    const saved=stored[email]?.history??[]
+    const latest=history.slice()
+    for(const row of saved){if(!latest.some(u=>u.time===row.time&&u.zone===row.zone&&u.result===row.result))latest.push(row)}
+    latest.sort((a,b)=>b.time-a.time)
+    if(update.result==='Check-in'&&nextQuickCheckInAt(latest)>Date.now()){setHistory(latest);return false}
     if (verified(update) || update.result === 'Check-in') { setSpots(prev => prev.map((s, i) => i === update.zone ? update : s)); if(update.level==='Low' && spots[update.zone].level!=='Low' && subscribed.includes(update.zone)){setAlerts(prev=>[zones[update.zone].name+' is now Low – seats available!',...prev]);setUnread(n=>n+1)} }
-    const next=[{...update,contributor:email},...history];setHistory(next);setAccounts(prev=>({...prev,[email]:{...(prev[email]??{name,verifier:'',salt:''}),history:next}}))
+    const next=[{...update,contributor:email},...latest];setHistory(next)
+    const updated={...accounts,...stored,[email]:{...(stored[email]??accounts[email]??{name,verifier:'',salt:''}),history:next}}
+    writeAccounts(updated);setAccounts(updated);return true
   }
   const titles: Record<Exclude<Page,'home'>,[string, string]> = {
     map: ['FSKTM Map', 'Tap a spot to see how busy it is.'], leaderboard: ['Leaderboard', 'Campus contributors ranked by points.'],
@@ -545,7 +574,7 @@ export default function App() {
       {toast && <div role="status" className="absolute bottom-8 left-3 right-3 z-40 rounded-xl bg-[#49366b] p-3 text-center shadow-xl">{toast}</div>}
       <main ref={content} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] px-4 pt-4 pb-4 sm:px-5">{auth==='student' ? body : auth==='admin' ? <Admin history={[...(accounts[demoEmail]?.history??initialHistory).map(u=>({...u,contributor:demoEmail})),...Object.entries(accounts).filter(([mail])=>mail!==demoEmail).flatMap(([mail,a])=>a.history.map(u=>({...u,contributor:mail})))]} logout={logout} notify={setToast}/> : auth==='staff-login'?<StaffLogin back={()=>setAuth('login')} success={()=>setAuth('admin')}/>:<Auth register={auth==='register'} change={()=>setAuth(auth==='register'?'login':'register')} staff={()=>setAuth('staff-login')} accounts={accounts} success={loginStudent}/>}</main>
       <div aria-hidden="true" className="grid min-h-[19px] shrink-0 place-items-center pb-[env(safe-area-inset-bottom)]"><span className="h-1 w-[112px] rounded-full bg-[#77717f]" /></div>
-      {submit !== null && <SubmitDialog initialZone={submit} initialLevel={spots[submit].level} onClose={() => setSubmit(null)} onCommit={commit} outage={outage} consent={consent} grant={()=>setConsent(true)} />}
+      {submit !== null && <SubmitDialog initialZone={submit} initialLevel={spots[submit].level} onClose={() => setSubmit(null)} onCommit={commit} outage={outage} consent={consent} grant={()=>setConsent(true)} nextCheckInAt={nextQuickCheckInAt(history)} />}
     </div>
   </div>
 }
