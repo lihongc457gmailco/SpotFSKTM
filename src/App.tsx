@@ -35,13 +35,58 @@ const zones = [
   { name: 'Foyer A', floor: 'Ground floor, Block A FCSIT', x: 206, y: 227, labelAbove: true, capacity: 24, bars: [22, 38, 55, 68, 59, 42, 39, 29, 18, 12] },
   { name: 'Embun Cafe', floor: 'Cafe seating, FCSIT campus', x: 228, y: 112, labelAbove: true, capacity: 28, bars: [18, 26, 57, 100, 88, 67, 58, 40, 31, 20] },
 ]
+// Block locations: https://fsktm.um.edu.my/facilities-a and /facilities-b.
+// Seat counts: https://fsktm.um.edu.my/development. Map is schematic, not a surveyed floor plan.
+const labInfo = [
+  {name:'Micro Lab 1 (MM1)',code:'MM1',block:'A',capacity:52,x:190,y:198},
+  {name:'Micro Lab 2 (MM2)',code:'MM2',block:'A',capacity:30,x:220,y:198},
+  {name:'CCNA Lab',code:'CCNA',block:'A',capacity:41,x:220,y:253},
+  {name:'Micro Lab 3 (MM3)',code:'MM3',block:'B',capacity:60,x:76,y:200},
+  {name:'Micro Lab 4 (MM4)',code:'MM4',block:'B',capacity:60,x:76,y:263},
+]
+const labStart = zones.length
+zones.push(...labInfo.map(l=>({name:l.name,floor:'Block '+l.block+' FCSIT · exact room/floor unverified',x:l.x,y:l.y,labelAbove:false,capacity:l.capacity,bars:[20,45,70,80,65,50,70,35,30,20]})))
+const isLab=(i:number)=>i>=labStart
+const timetableUrl='https://fsktm.um.edu.my/fsktm/doc/undergraduate/Timetable/UGTTSEM12627.pdf'
+// Semester 1 2026/27 official timetable, Monday–Wednesday verified visually.
+// Thursday/Friday are unverified: null is deliberately not treated as available.
+const bookings: (number[][] | null)[][] = [
+  [[[8,14],[15,16]],[[8,16],[18,21]],[[10,11],[12,17],[18,21]],null,null],
+  [[],[[11,12]],[[8,10],[11,12]],null,null],
+  [[[14,18]],[[8,10],[11,16]],[[12,16]],null,null],
+  [[[8,14],[15,16]],[[8,16],[18,21]],[[8,12],[14,17]],null,null],
+  [[[8,14]],[[8,17]],[[10,12],[14,17]],null,null],
+]
+const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
+function malaysiaTime(date=new Date()){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date)
+ return {day:days.indexOf(parts.find(p=>p.type==='weekday')?.value??''),hour:Number(parts.find(p=>p.type==='hour')?.value??0)+Number(parts.find(p=>p.type==='minute')?.value??0)/60}
+}
+type LabStatus='In class'|'No scheduled class'|'Unverified'|'Outside timetable'
+function labStatus(i:number,day:number,hour:number):LabStatus{
+ if(day<0||day>4||hour<8||hour>=22)return 'Outside timetable'
+ const slots=bookings[i-labStart][day]
+ return slots===null?'Unverified':slots.some(([a,b])=>hour>=a&&hour<b)?'In class':'No scheduled class'
+}
+const labColor=(status:LabStatus)=>status==='In class'?'#ffa1a8':status==='No scheduled class'?'#78e4b1':'#b9b0cd'
+function LabBadge({zone,date=new Date()}:{zone:number;date?:Date}){const t=malaysiaTime(date),status=labStatus(zone,t.day,t.hour);return <span className="rounded-full border border-current/20 px-2 py-1 text-xs font-bold" style={{color:labColor(status)}}>{status}</span>}
+function LabSchedule({zone}:{zone:number}){
+ const current=malaysiaTime(),[day,setDay]=useState(Math.min(Math.max(current.day,0),4))
+ const slots=bookings[zone-labStart][day]
+ const blocks:{start:number;end:number;status:LabStatus}[]=[]
+ for(let h=8;h<22;h++){const status=labStatus(zone,day,h),last=blocks[blocks.length-1];if(last?.status===status)last.end=h+1;else blocks.push({start:h,end:h+1,status})}
+ const fmt=(h:number)=>String(h).padStart(2,'0')+':00'
+ return <section className="mt-4 rounded-xl bg-[#422c80] p-3 space-y-3"><h3 className="font-bold">Weekly lab timetable (MYT)</h3><div className="grid grid-cols-5 gap-1">{days.slice(0,5).map((d,i)=><button key={d} type="button" aria-pressed={day===i} className={'rounded-lg px-1 py-2 text-xs font-bold '+(day===i?'bg-lavender text-[#251640]':'bg-black/20 text-white')} onClick={()=>setDay(i)}>{d}</button>)}</div>{slots===null?<p className="text-sm">Exact class times for this day have not been verified. Check the official timetable before visiting.</p>:blocks.map(b=><div key={b.start} className="flex justify-between items-center gap-2 text-xs"><span>{fmt(b.start)}–{fmt(b.end)}</span><b style={{color:labColor(b.status)}}>{b.status}</b></div>)}<p className="text-xs text-[#f0e9ff]">Semester 1 2026/27 · No scheduled class does not guarantee entry, opening hours, or free computers. Weekend availability is unconfirmed.</p><a className="text-sm underline" href={timetableUrl} target="_blank" rel="noreferrer">Official FCSIT class timetable</a></section>
+}
 const defaultZone = zones.findIndex(zone => zone.name === 'Foyer A')
 type Result = 'Verified' | 'Unverified' | 'Pending' | 'Check-in'
 type Update = { zone: number; level: Level; time: number; note?: string; result?: Result }
 const earned = (u: Update) => !u.result || u.result === 'Verified' ? 20 : u.result === 'Check-in' ? 5 : 0
 const verified = (u: Update) => !u.result || u.result === 'Verified'
 const amenities = [['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Group discussion'],['Wi-Fi','Sockets','Quiet'],['Wi-Fi','Quiet'],['Wi-Fi','Group discussion']]
-const filters = ['All','Low crowd','Quiet','Group discussion','Has power sockets']
+const filters = ['All','Low crowd','Quiet','Group discussion','Has power sockets','Computer labs','No scheduled class']
+const labAmenities=['Wi-Fi','Sockets','Computers']
+const zoneAmenities=(i:number)=>isLab(i)?labAmenities:amenities[i]
 const field = 'mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 py-2 text-sm'
 const secondary = 'min-h-11 rounded-xl border border-edge bg-panel px-3 py-2 text-sm font-bold text-lavender'
 const minutesAgo = (n: number) => Date.now() - n * 60_000
@@ -50,6 +95,7 @@ const initialSpots: Update[] = [
   { zone: 2, level: 'Low', time: minutesAgo(30) }, { zone: 3, level: 'Low', time: minutesAgo(2) },
   { zone: 4, level: 'Moderate', time: minutesAgo(6) },
 ]
+initialSpots.push(...labInfo.map((_,i):Update=>({zone:labStart+i,level:'Low',time:0})))
 const initialHistory: Update[] = [
   { zone: 0, level: 'Moderate', time: minutesAgo(72) }, { zone: 3, level: 'Low', time: minutesAgo(1530) },
   { zone: 1, level: 'Crowded', time: minutesAgo(2850) }, { zone: 2, level: 'Low', time: minutesAgo(4430) },
@@ -94,11 +140,12 @@ function CampusMap({ spots, selected, onSelect, full = false, matches = zones.ma
         <path d="M99 276h10v-14h22v55l-32-7Zm70-11h81v44h-81z" />
       </g>
     </svg>
-    <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/50 bg-[#ebe1fb] px-2.5 py-1 text-xs font-extrabold text-[#4c336e]">FSKTM CAMPUS</div>
-    {zones.map((zone, i) => <button key={zone.name} type="button" aria-label={`${zone.name}, ${spots[i].level} crowd`} aria-pressed={selected === i} disabled={!matches.includes(i)} onClick={() => onSelect(i)} className={`group absolute flex min-h-11 min-w-11 -translate-x-1/2 items-center gap-0.5 rounded-xl focus-visible:z-10 focus-visible:outline-[#291646] ${zone.labelAbove ? 'mt-3 -translate-y-full flex-col-reverse justify-start' : '-mt-3 flex-col justify-start'} ${selected === i ? 'z-10' : ''}`} style={{ left: `${zone.x / 310 * 100}%`, top: `${zone.y / 380 * 100}%`, opacity: matches.includes(i) ? 1 : 0.25 }}>
+    <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/50 bg-[#ebe1fb] px-2.5 py-1 text-xs font-extrabold text-[#4c336e]">FSKTM CAMPUS · SCHEMATIC</div>
+    {zones.slice(0,labStart).map((zone, i) => <button key={zone.name} type="button" aria-label={`${zone.name}, ${spots[i].level} crowd`} aria-pressed={selected === i} disabled={!matches.includes(i)} onClick={() => onSelect(i)} className={`group absolute flex min-h-11 min-w-11 -translate-x-1/2 items-center gap-0.5 rounded-xl focus-visible:z-10 focus-visible:outline-[#291646] ${zone.labelAbove ? 'mt-3 -translate-y-full flex-col-reverse justify-start' : '-mt-3 flex-col justify-start'} ${selected === i ? 'z-10' : ''}`} style={{ left: `${zone.x / 310 * 100}%`, top: `${zone.y / 380 * 100}%`, opacity: matches.includes(i) ? 1 : 0.25 }}>
       <span className={`grid size-6 shrink-0 place-items-center rounded-full border border-[#402968] text-[#262037] shadow-sm transition-transform group-hover:scale-110 ${selected === i ? 'ring-2 ring-white' : ''}`} style={{ background: colors[spots[i].level] }}><Icon name="pin" size={15} /></span>
       <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs leading-4 font-extrabold shadow-sm ${zone.name === 'Foyer B' ? '-translate-x-3' : ''} ${selected === i ? 'bg-[#402568] text-white' : 'bg-[#f6efff] text-[#321b51]'}`}>{zone.name}</span>
     </button>)}
+    {(['A','B'] as const).map(block=>{const ids=labInfo.map((l,j)=>({l,i:labStart+j})).filter(({l})=>l.block===block).map(({i})=>i).filter(i=>matches.includes(i));return <div key={block} className="absolute flex flex-col gap-1 rounded-lg bg-[#402968] p-1 text-white" style={{left:block==='A'?'62%':'11%',top:'76%',opacity:ids.length?1:.25}}><span className="text-[10px] font-extrabold">Block {block} labs</span>{ids.map(i=><button key={i} type="button" aria-label={zones[i].name+' · '+zones[i].floor} aria-pressed={selected===i} className={'flex items-center gap-1 rounded bg-white/15 px-1.5 py-1 text-[10px] font-bold '+(selected===i?'ring-2 ring-white':'')} onClick={()=>onSelect(i)}><span className="size-2 rounded-full" style={{background:labColor(labStatus(i,malaysiaTime().day,malaysiaTime().hour))}}/>{labInfo[i-labStart].code}</button>)}</div>})}
   </div>
 }
 
@@ -111,11 +158,11 @@ function SpotDetail({ spot, close, open, trends, subscribed, toggle }: { spot: U
   const peak = 9 + zone.bars.indexOf(Math.max(...zone.bars))
   return <section className="rounded-[22px] border border-[#8a71ca] bg-[#5b3fa8] p-4 text-white">
     <div className="flex items-start justify-between gap-2"><div><h2 className="text-xl font-extrabold">{zone.name}</h2><p className="text-sm text-[#f0e9ff]">{zone.floor}</p></div><button className={`${iconButton} !border-white/30 !bg-black/15 !text-white`} onClick={close} aria-label="Close spot details"><Icon name="close" size={18} /></button></div>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><Status level={spot.level} /><span className="text-sm font-bold">{percent}% full</span></div>
-    <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/30" role="progressbar" aria-label="Current occupancy" aria-valuenow={percent}><div className="h-full rounded-full" style={{ width: `${percent}%`, background: colors[spot.level] }} /></div>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">{isLab(spot.zone)?<LabBadge zone={spot.zone}/>:<><Status level={spot.level} /><span className="text-sm font-bold">{percent}% full</span></>}</div>
+    {!isLab(spot.zone)&&<><div className="mt-2 h-2 overflow-hidden rounded-full bg-black/30" role="progressbar" aria-label="Current occupancy" aria-valuenow={percent}><div className="h-full rounded-full" style={{ width: `${percent}%`, background: colors[spot.level] }} /></div>
     <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm"><b>~{zone.capacity - Math.round(zone.capacity * percent / 100)} seats available</b><span>{relative(spot.time) === 'Just now' ? 'Updated just now' : `Updated ${relative(spot.time)}`}</span></div>
     <div className="mt-4 rounded-xl bg-[#422c80] p-3"><p className="text-sm font-bold">Typical occupancy by hour</p><div className="mt-2 flex h-12 items-end gap-1.5" role="img" aria-label={`Historical occupancy from 9am to 6pm; peak at ${peak % 12 || 12}${peak >= 12 ? 'pm' : 'am'}`} >{zone.bars.map((bar, i) => <div key={i} className={`flex-1 rounded-t ${bar === Math.max(...zone.bars) ? 'bg-[#ffd080]' : 'bg-[#c9b8f5]'}`} style={{ height: `${bar}%` }} />)}</div><div className="mt-1 flex justify-between text-xs font-bold text-[#efebff]"><span>9am</span><span>12pm</span><span>3pm</span><span>6pm</span></div></div>
-    <p className="mt-3 text-sm font-bold">Capacity: {zone.capacity} seats</p><div className="mt-2 flex flex-wrap gap-2">{amenities[spot.zone].map(a => <span key={a} className="rounded-full bg-black/20 px-2 py-1 text-xs">{a}</span>)}</div><label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={subscribed} onChange={toggle} />Notify me when available</label><button className={`${secondary} mt-3 w-full`} onClick={trends}>View trends</button><button className={`${primary} mt-4`} onClick={open}><Icon name="plus" size={19} />Update This Spot</button>
+    </>}{isLab(spot.zone)&&<LabSchedule zone={spot.zone}/>}<p className="mt-3 text-sm font-bold">Capacity: {zone.capacity} seats</p><div className="mt-2 flex flex-wrap gap-2">{zoneAmenities(spot.zone).map(a => <span key={a} className="rounded-full bg-black/20 px-2 py-1 text-xs">{a}</span>)}</div><label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={subscribed} onChange={toggle} />Notify me when available</label>{!isLab(spot.zone)&&<button className={`${secondary} mt-3 w-full`} onClick={trends}>View trends</button>}<button className={`${primary} mt-4`} disabled={isLab(spot.zone)&&labStatus(spot.zone,malaysiaTime().day,malaysiaTime().hour)==='In class'} onClick={open}><Icon name="plus" size={19} />Update This Spot</button>
   </section>
 }
 
@@ -130,6 +177,15 @@ const students = [
   { name: 'Siti Amira', initials: 'SA', points: 240, color: '#e1c3ff' }, { name: 'Jason Ong', initials: 'JO', points: 180, color: '#b2dbe9' },
 ]
 const me = { name: 'Yee Wing', initials: 'YW', color: '#c9b8f5' }
+const demoEmail='yeewing@siswa.um.edu.my'
+type Account={name:string;verifier:string;salt:string;history:Update[]}
+type Accounts=Record<string,Account>
+const accountKey='spotfsktm.accounts.v2'
+function readAccounts():Accounts{try{const raw=localStorage.getItem(accountKey);return raw?JSON.parse(raw):{}}catch{return {}}}
+function writeAccounts(accounts:Accounts){try{localStorage.setItem(accountKey,JSON.stringify(accounts))}catch{/* browser storage unavailable */}}
+const initialsFor=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()??'').join('')||'?'
+async function passwordVerifier(password:string,salt:string){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+password));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')}
+const accountPoints=(history:Update[],email:string)=>email===demoEmail?230+history.slice(0,Math.max(0,history.length-initialHistory.length)).reduce((sum,u)=>sum+earned(u),0):history.reduce((sum,u)=>sum+earned(u),0)
 function Avatar({ initials, color, big = false }: { initials: string; color: string; big?: boolean }) {
   return <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full font-extrabold text-[#302044] ${big ? 'size-14 text-lg' : 'size-10 text-sm'}`} style={{ background: color }}>{initials}</span>
 }
@@ -158,12 +214,13 @@ function Badges({ history, points }: { history: Update[]; points: number }) {
 }
 
 function History({ history }: { history: Update[] }) {
+  if(!history.length)return <div className={panel+' p-6 text-center text-muted'}><Icon name="history"/><p className="mt-3 font-bold">No updates yet</p><p className="mt-1 text-sm">Submit your first campus update to start earning points.</p></div>
   return <ol className="space-y-3">{history.map((row, i) => <li key={`${row.time}-${i}`} className={`${panel} p-4`}><div className="flex items-start justify-between gap-2"><div className="flex items-center gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#302642] text-lavender"><Icon name="pin" size={18} /></span><div><h2 className="text-sm font-extrabold">{zones[row.zone].name}</h2><time className="text-sm text-muted" dateTime={new Date(row.time).toISOString()}>{relative(row.time)}</time></div></div><span className="shrink-0 text-sm font-extrabold text-lavender">{earned(row) ? "+" : ""}{earned(row)} pts</span></div><div className="mt-3 flex flex-wrap items-center gap-2"><Status level={row.level} /><span className="flex items-center gap-1 rounded-full bg-[#312647] px-2.5 py-1 text-xs font-bold text-lavender"><Icon name={verified(row) ? "check" : "clock"} size={13} />{row.result === "Check-in" ? "Check-in · +5 pts" : row.result === "Unverified" ? "Unverified · 0 pts" : row.result === "Pending" ? "Pending" : "AI verified"}</span></div>{row.note && <p className="mt-2 break-words text-sm text-muted">{row.note}</p>}</li>)}</ol>
 }
 
 function Settings({ points, count, prefs, toggle, name }: { points: number; count: number; prefs: boolean[]; toggle: (n: number) => void; name: string }) {
   const settings = [{ name: 'Push-prompt notifications', desc: 'Remind me to update a study spot.', icon: 'bell' }, { name: 'Privacy & face blurring', desc: 'Prefer blurring faces in photos.', icon: 'shield' }] as const
-  return <><section className={`${panel} p-4`}><div className="flex items-center gap-3"><Avatar {...me} big /><div><h2 className="text-xl font-extrabold">{name}</h2><span className="mt-1 inline-block rounded-full bg-[#34274b] px-2 py-1 text-xs font-bold text-lavender">FCSIT Student</span></div></div><dl className="mt-4 grid grid-cols-2 gap-2">{[[points, 'Total points'], [count, 'Verified uploads']].map(([value,label]) => <div key={label} className="rounded-xl bg-[#2b233a] p-3"><dd className="text-xl font-extrabold text-lavender">{value}</dd><dt className="text-sm text-muted">{label}</dt></div>)}</dl></section><h2 className="mt-6 mb-2 font-extrabold">Preferences</h2><div className={`${panel} divide-y divide-edge`}>{settings.map((item, i) => <div key={item.name} className="flex items-center gap-3 p-3"><span className="text-lavender"><Icon name={item.icon} size={19} /></span><div className="min-w-0 flex-1"><p className="text-sm font-bold">{item.name}</p><p className="mt-0.5 text-sm text-muted">{item.desc}</p></div><button type="button" role="switch" aria-label={item.name} aria-checked={prefs[i]} onClick={() => toggle(i)} className="group grid min-h-11 w-12 shrink-0 place-items-center rounded-full"><span className={`relative h-6 w-11 rounded-full transition-colors ${prefs[i] ? 'bg-lavender' : 'bg-[#5a5265]'}`}><span className={`absolute top-1 left-1 size-4 rounded-full transition-transform ${prefs[i] ? 'translate-x-5 bg-[#2f204b]' : 'bg-white'}`} /></span></button></div>)}</div><p className="mt-3 text-sm text-muted">Demo preferences apply only to this session.</p></>
+  return <><section className={`${panel} p-4`}><div className="flex items-center gap-3"><Avatar initials={initialsFor(name)} color={me.color} big /><div><h2 className="text-xl font-extrabold">{name}</h2><span className="mt-1 inline-block rounded-full bg-[#34274b] px-2 py-1 text-xs font-bold text-lavender">FCSIT Student</span></div></div><dl className="mt-4 grid grid-cols-2 gap-2">{[[points, 'Total points'], [count, 'Verified uploads']].map(([value,label]) => <div key={label} className="rounded-xl bg-[#2b233a] p-3"><dd className="text-xl font-extrabold text-lavender">{value}</dd><dt className="text-sm text-muted">{label}</dt></div>)}</dl></section><h2 className="mt-6 mb-2 font-extrabold">Preferences</h2><div className={`${panel} divide-y divide-edge`}>{settings.map((item, i) => <div key={item.name} className="flex items-center gap-3 p-3"><span className="text-lavender"><Icon name={item.icon} size={19} /></span><div className="min-w-0 flex-1"><p className="text-sm font-bold">{item.name}</p><p className="mt-0.5 text-sm text-muted">{item.desc}</p></div><button type="button" role="switch" aria-label={item.name} aria-checked={prefs[i]} onClick={() => toggle(i)} className="group grid min-h-11 w-12 shrink-0 place-items-center rounded-full"><span className={`relative h-6 w-11 rounded-full transition-colors ${prefs[i] ? 'bg-lavender' : 'bg-[#5a5265]'}`}><span className={`absolute top-1 left-1 size-4 rounded-full transition-transform ${prefs[i] ? 'translate-x-5 bg-[#2f204b]' : 'bg-white'}`} /></span></button></div>)}</div><p className="mt-3 text-sm text-muted">Demo preferences apply only to this session.</p></>
 }
 
 function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, consent, grant }: { initialZone: number; initialLevel: Level; onClose: () => void; onCommit: (update: Update) => void; outage: boolean; consent: boolean; grant: () => void }) {
@@ -215,6 +272,7 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, co
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!photo || phase !== 'form') return
+    if(isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class'){setPhotoError('This lab is scheduled for class. Choose another zone.');return}
     setPhase('loading')
     timer.current = window.setTimeout(() => finish(outage ? 'Pending' : unrelated ? 'Unverified' : 'Verified'), 2000)
   }
@@ -223,7 +281,7 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, co
     <div className="mb-4 flex items-center justify-between gap-2"><div><p className="text-xs font-extrabold tracking-widest text-lavender uppercase">Campus check-in</p><h2 id="submit-title" className="text-[26px] font-extrabold">Submit Update</h2></div><button type="button" className={iconButton} aria-label="Close update form" onClick={onClose}><Icon name="close" size={18} /></button></div>
     {phase === 'form' ? <form onSubmit={submit} className="space-y-4">
       <label className="block text-sm font-bold">Study zone<select autoFocus value={zone} onChange={e => setZone(Number(e.target.value))} className="mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 text-sm">{zones.map((z,i) => <option value={i} key={z.name}>{z.name}</option>)}</select></label>
-      <fieldset><legend className="text-sm font-bold">Crowd status</legend><div className="mt-2 grid grid-cols-3 gap-2">{levels.map(l => <label key={l} className={`flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-xl border text-sm font-bold has-focus-visible:outline-2 has-focus-visible:outline-offset-2 ${l === level ? 'border-lavender bg-[#382951]' : 'border-edge bg-base'}`}><input className="sr-only" type="radio" name="level" checked={l === level} onChange={() => setLevel(l)} /><span className="size-1.5 rounded-full" style={{ background: colors[l] }} />{l}</label>)}</div></fieldset>
+      {isLab(zone)&&<div className="text-sm"><LabBadge zone={zone}/><p className="mt-1 text-muted">Check access with faculty staff before using a lab.</p></div>}<fieldset><legend className="text-sm font-bold">Crowd status</legend><div className="mt-2 grid grid-cols-3 gap-2">{levels.map(l => <label key={l} className={`flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-xl border text-sm font-bold has-focus-visible:outline-2 has-focus-visible:outline-offset-2 ${l === level ? 'border-lavender bg-[#382951]' : 'border-edge bg-base'}`}><input className="sr-only" type="radio" name="level" checked={l === level} onChange={() => setLevel(l)} /><span className="size-1.5 rounded-full" style={{ background: colors[l] }} />{l}</label>)}</div></fieldset>
       <label className="block text-sm font-bold">Note <span className="font-normal text-muted">(optional)</span><input value={note} onChange={e => setNote(e.target.value)} placeholder="Anything others should know?" maxLength={120} className="mt-2 block min-h-11 w-full rounded-xl border border-edge bg-base px-3 text-sm placeholder:text-muted" /></label>
       <div>
         <p className="mb-2 text-sm font-bold">Study-area photo</p>
@@ -242,7 +300,7 @@ function SubmitDialog({ initialZone, initialLevel, onClose, onCommit, outage, co
       </div>
       <button type="button" className={secondary} onClick={() => choose('unrelated')}>Use unrelated sample photo</button>
       {consentAction && <section role="group" aria-label="Photo privacy consent" className={panel + ' p-4 space-y-3'}><h3 className="font-extrabold">Photo privacy consent</h3><p className="text-sm">Your photo is only used to estimate how crowded the zone is and is deleted right after analysis. Please avoid capturing faces. (PDPA 2010)</p><label className="flex gap-2 text-sm"><input type="checkbox" checked={agree} onChange={e=>setAgree(e.target.checked)}/>I understand and agree</label><button type="button" className={primary} disabled={!agree} onClick={()=>{grant(); performChoose(consentAction); setConsentAction(null)}}>Continue</button><button type="button" className={secondary} onClick={()=>setConsentAction(null)}>Cancel</button></section>}
-      <p className="text-sm text-muted">Your photo stays on this device. Verification is simulated.</p><button type="button" className={secondary + ' w-full'} onClick={()=>finish('Check-in')}>Quick check-in (no photo) · +5 pts</button><button className={primary} disabled={!photo}><Icon name="spark" size={18} />Analyze &amp; Submit</button>
+      <p className="text-sm text-muted">Your photo stays on this device. Verification is simulated.</p><button type="button" className={secondary + ' w-full'} disabled={isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class'} onClick={()=>finish('Check-in')}>Quick check-in (no photo) · +5 pts</button><button className={primary} disabled={!photo||(isLab(zone)&&labStatus(zone,malaysiaTime().day,malaysiaTime().hour)==='In class')}><Icon name="spark" size={18} />Analyze &amp; Submit</button>
     </form> : phase === 'loading' ? <div role="status" tabIndex={-1} data-phase-focus className="flex min-h-48 flex-col items-center justify-center gap-3 text-center"><span className="size-10 animate-spin rounded-full border-[3px] border-[#4e3b6c] border-t-lavender" /><p className="font-bold">AI VLM analyzing photo...</p><p className="text-sm text-muted">Simulating a photo verification.</p></div> : <div tabIndex={-1} data-phase-focus><div className="rounded-[18px] border border-[#8271b5] bg-[#35264f] p-4"><span className="mb-3 grid size-10 place-items-center rounded-full " style={{background:result === "Verified" || result === "Check-in" ? "#78e4b1" : "#ffa1a8",color:"#251640"}}><Icon name={result === "Verified" || result === "Check-in" ? "check" : "clock"} /></span><h3 className="font-extrabold">{result}: {zones[zone].name}</h3>{result === 'Verified' ? <><p>~{detected} students detected, {zones[zone].capacity-detected} empty seats.</p><p className="text-lavender font-bold">+20 points earned!</p><p>🔒 Photo deleted after analysis</p></> : result === 'Unverified' ? <p className="text-[#ffa1a8]">Couldn't verify this photo – it doesn't look like {zones[zone].name}. No points awarded.</p> : result === 'Pending' ? <p>AI analysis is busy. Your report is saved as Pending and will be checked soon.</p> : <p>Check-in · +5 pts</p>}</div><button type="button" className={`${primary} mt-4`} onClick={onClose}>Done</button></div>}
   </dialog>
 }
@@ -252,8 +310,17 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null), [submit, setSubmit] = useState<number | null>(null)
   const [spots, setSpots] = useState(initialSpots), [history, setHistory] = useState(initialHistory)
   const [prefs, setPrefs] = useState([true, true])
-  const [auth,setAuth] = useState<'login'|'register'|'student'|'admin'>('login')
+  const [auth,setAuth] = useState<'login'|'register'|'student'|'staff-login'|'admin'>('login')
   const [name,setName] = useState('Yee Wing')
+  const [email,setEmail] = useState(demoEmail)
+  const [accounts,setAccounts] = useState<Accounts>(readAccounts)
+  useEffect(()=>{writeAccounts(accounts)},[accounts])
+  const loginStudent=(mail:string,n:string,created:boolean,account?:Account)=>{
+    const saved=account??accounts[mail]
+    const records=saved?.history??(mail===demoEmail?initialHistory:[])
+    if(account)setAccounts(prev=>({...prev,[mail]:account}))
+    setEmail(mail);setName(n);setHistory(records);setConsent(false);setSubscribed([]);setUnread(2);setAuth('student');setPage('home');setSelected(null);setQuery('');setFilter('All');if(created)setToast('Account created')
+  }
   const [query,setQuery] = useState(''), [filter,setFilter] = useState('All')
   const [outage,setOutage] = useState(false), [consent,setConsent] = useState(false)
   const [subscribed,setSubscribed] = useState<number[]>([]), [trendZone,setTrendZone] = useState(1)
@@ -261,7 +328,7 @@ export default function App() {
   const [alerts,setAlerts] = useState(['Student Lounge is now Low – seats available!'])
   useEffect(()=>{if(auth !== 'student' || page !== 'home' || !prefs[0]) return; const id=window.setTimeout(()=>setBanner(true),5000); return ()=>{window.clearTimeout(id);setBanner(false)}},[auth,page,prefs[0]])
   useEffect(()=>{if(!toast)return;const id=window.setTimeout(()=>setToast(''),3500);return ()=>window.clearTimeout(id)},[toast])
-  const matches = zones.map((z,i)=>({z,i})).filter(({z,i})=>z.name.toLowerCase().includes(query.toLowerCase().trim()) && (filter==='All'||(filter==='Low crowd'?spots[i].level==='Low':amenities[i].includes(filter==='Has power sockets'?'Sockets':filter)))).map(x=>x.i)
+  const matches = zones.map((z,i)=>({z,i})).filter(({z,i})=>(z.name+' '+z.floor).toLowerCase().includes(query.toLowerCase().trim()) && (filter==='All'||(filter==='Low crowd'?!isLab(i)&&spots[i].level==='Low':filter==='Computer labs'?isLab(i):filter==='No scheduled class'?isLab(i)&&labStatus(i,malaysiaTime().day,malaysiaTime().hour)==='No scheduled class':zoneAmenities(i).includes(filter==='Has power sockets'?'Sockets':filter)))).map(x=>x.i)
   const openPrompt=()=>{setBanner(false);setSubmit(2);setUnread(n=>Math.max(0,n-1))}
   const logout=()=>{setAuth('login');setConsent(false);setOutage(false);setSubmit(null);setMenu(false);setPage('home');setToast('');setSubscribed([])}
   const [now, setNow] = useState(() => new Date())
@@ -270,8 +337,8 @@ export default function App() {
   const detail = useRef<HTMLDivElement>(null)
   useEffect(() => { const id = window.setInterval(() => setNow(new Date()), 30_000); return () => window.clearInterval(id) }, [])
   useEffect(() => { content.current?.scrollTo(0, 0) }, [page])
-  const points = 230 + history.slice(0,Math.max(0,history.length-initialHistory.length)).reduce((sum,u)=>sum+earned(u),0)
-  const ranking = [...students, { ...me, name, points, self: true }].sort((a,b) => b.points - a.points)
+  const points = accountPoints(history,email)
+  const ranking = [...students,...Object.entries(accounts).filter(([mail])=>mail!==email).map(([mail,a])=>({name:a.name,initials:initialsFor(a.name),color:me.color,points:accountPoints(a.history,mail),self:false})), { ...me, name, initials:initialsFor(name),points, self: true }].sort((a,b) => b.points - a.points)
   const navigate = (next: Page) => { setPage(next); setMenu(false); setSelected(null); content.current?.scrollTo(0, 0) }
   const select = (i: number) => {
     setSelected(i)
@@ -279,14 +346,14 @@ export default function App() {
   }
   const commit = (update: Update) => {
     if (verified(update) || update.result === 'Check-in') { setSpots(prev => prev.map((s, i) => i === update.zone ? update : s)); if(update.level==='Low' && spots[update.zone].level!=='Low' && subscribed.includes(update.zone)){setAlerts(prev=>[zones[update.zone].name+' is now Low – seats available!',...prev]);setUnread(n=>n+1)} }
-    setHistory(prev => [update, ...prev])
+    const next=[update,...history];setHistory(next);setAccounts(prev=>({...prev,[email]:{...(prev[email]??{name,verifier:'',salt:''}),history:next}}))
   }
   const titles: Record<Exclude<Page,'home'>,[string, string]> = {
     map: ['FSKTM Map', 'Tap a spot to see how busy it is.'], leaderboard: ['Leaderboard', 'Campus contributors ranked by points.'],
     badges: ['Badges & Achievements', 'Earn badges by sharing updates.'], history: ['Your Update History', 'Your campus check-ins and reports.'],
     settings: ['Profile & Settings', 'Your student profile and preferences.'], notifications:['Notifications','Campus updates and availability alerts.'], trends:[zones[trendZone].name+' Trends','Typical crowd levels · sample data'],
   }
-  const openCount = spots.filter(s => s.level === 'Low').length
+  const openCount = spots.filter(s => !isLab(s.zone)&&s.level === 'Low').length
   let body: ReactNode
   if (page === 'home') {
     body = <>
@@ -296,7 +363,7 @@ export default function App() {
         <button onClick={() => setSubmit(defaultZone)} className="mt-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-[#594136] bg-[#2a211e] px-2.5 text-left text-sm leading-tight font-semibold text-[#ffd098]"><Icon name="bolt" size={15} />Update now to stay on the leaderboard!</button>
       </div>
       <section aria-labelledby="map-heading">
-        <div className="mb-2 flex items-end justify-between gap-2"><div><h2 id="map-heading" className="text-xl leading-tight font-extrabold tracking-tight">Find a study spot</h2><p className="mt-1 text-sm text-muted">{openCount} of {spots.length} spots have low crowds</p></div><button onClick={() => navigate('map')} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-sm font-bold text-lavender hover:bg-panel">Full map <Icon name="expand" size={16} /></button></div>
+        <div className="mb-2 flex items-end justify-between gap-2"><div><h2 id="map-heading" className="text-xl leading-tight font-extrabold tracking-tight">Find a study spot</h2><p className="mt-1 text-sm text-muted">{openCount} of {labStart} study spots have low crowds · {labInfo.length} computer labs</p></div><button onClick={() => navigate('map')} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-1 text-sm font-bold text-lavender hover:bg-panel">Full map <Icon name="expand" size={16} /></button></div>
         <div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={i => { navigate('map'); select(i) }} /><Legend /></div>
       </section>
       <button className={`${primary} mt-4 justify-between`} onClick={() => setSubmit(defaultZone)}><span className="flex items-center gap-2"><Icon name="plus" size={20} />Submit Update</span><Icon name="arrow" size={19} /></button>
@@ -304,7 +371,7 @@ export default function App() {
     </>
   } else {
     body = <><PageTitle title={titles[page][0]} subtitle={titles[page][1]} goBack={() => { if(page==='trends'){navigate('map');select(trendZone)}else navigate('home') }} />
-      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filter===f} className={secondary+(filter===f?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>{setFilter(f);setSelected(null)}}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a pin to see seats and peak hours.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-2 font-bold">Matching study spots</h2>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex justify-between"><Status level={spots[i].level}/><span>{zones[i].capacity-Math.round(zones[i].capacity*occupancy[spots[i].level]/100)} seats free</span></div></button>)}</>}
+      {page === 'map' && <><input aria-label="Search study spots" placeholder="Search study spots" className={field} value={query} onChange={e=>{setQuery(e.target.value);setSelected(null)}}/><div className="my-3 flex flex-wrap gap-2">{filters.map(f=><button key={f} aria-pressed={filter===f} className={secondary+(filter===f?' !bg-[#5b3fa8] !text-white':'')} onClick={()=>{setFilter(f);setSelected(null)}}>{f}</button>)}</div><div className="overflow-hidden rounded-[19px] border border-[#534664]"><CampusMap spots={spots} selected={selected} onSelect={select} full matches={matches} /><Legend /></div><div ref={detail} className="mt-3">{selected === null ? <div className={`${panel} flex items-center gap-3 p-4 text-sm text-muted`}><Icon name="pin" size={19} />Choose a pin to see seats and peak hours.</div> : <SpotDetail spot={spots[selected]} close={() => setSelected(null)} open={() => setSubmit(selected)} trends={()=>{setTrendZone(selected);navigate('trends')}} subscribed={subscribed.includes(selected)} toggle={()=>{const on=!subscribed.includes(selected);setSubscribed(prev=>on?[...prev,selected]:prev.filter(i=>i!==selected));if(on)setToast("You'll be alerted when "+zones[selected].name+" is free")}} />}</div><h2 className="mt-4 mb-2 font-bold">Matching study spots</h2>{matches.length===0 && <p className="text-muted">No matching study spots.</p>}{matches.map(i=><button key={i} className={panel+' mb-2 w-full p-3 text-left'} onClick={()=>select(i)}><b>{zones[i].name}</b><div className="mt-2 flex justify-between">{isLab(i)?<><LabBadge zone={i}/><span className="text-xs text-muted">{zones[i].capacity} seats · Block {labInfo[i-labStart].block}</span></>:<><Status level={spots[i].level}/><span>{zones[i].capacity-Math.round(zones[i].capacity*occupancy[spots[i].level]/100)} seats free</span></>}</div></button>)}</>}
       {page === 'leaderboard' && <Leaderboard ranking={ranking} />}
       {page === 'badges' && <Badges history={history} points={points} />}
       {page === 'history' && <History history={history} />}
@@ -328,17 +395,22 @@ export default function App() {
       {menu && <div className="absolute inset-0 z-10 bg-black/50" onClick={() => { setMenu(false); menuButton.current?.focus() }} aria-hidden="true" />}
       {banner && auth==='student' && page==='home' && <div className="absolute top-24 left-3 right-3 z-30 rounded-xl bg-[#49366b] p-3 shadow-xl" role="status" style={{animation:'spot-slide .25s ease-out'}}><style>{'@keyframes spot-slide{from{transform:translateY(-40px);opacity:0}to{transform:translateY(0);opacity:1}}'}</style><p className="text-sm">Logtech Room hasn't been updated in 30 mins. Are you nearby?</p><div className="mt-2 flex gap-2"><button className={secondary} onClick={openPrompt}>Update</button><button className={secondary} onClick={()=>setBanner(false)}>Dismiss</button></div></div>}
       {toast && <div role="status" className="absolute bottom-8 left-3 right-3 z-40 rounded-xl bg-[#49366b] p-3 text-center shadow-xl">{toast}</div>}
-      <main ref={content} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] px-4 pt-4 pb-4 sm:px-5">{auth==='student' ? body : auth==='admin' ? <Admin history={history} logout={logout} notify={setToast}/> : <Auth register={auth==='register'} change={()=>setAuth(auth==='register'?'login':'register')} staff={()=>setAuth('admin')} success={(n,created)=>{setName(n);setAuth('student');navigate('home');if(created)setToast('Account created')}}/>}</main>
+      <main ref={content} className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] px-4 pt-4 pb-4 sm:px-5">{auth==='student' ? body : auth==='admin' ? <Admin history={[...(accounts[demoEmail]?.history??initialHistory),...Object.entries(accounts).filter(([mail])=>mail!==demoEmail).flatMap(([,a])=>a.history)]} logout={logout} notify={setToast}/> : auth==='staff-login'?<StaffLogin back={()=>setAuth('login')} success={()=>setAuth('admin')}/>:<Auth register={auth==='register'} change={()=>setAuth(auth==='register'?'login':'register')} staff={()=>setAuth('staff-login')} accounts={accounts} success={loginStudent}/>}</main>
       <div aria-hidden="true" className="grid min-h-[19px] shrink-0 place-items-center pb-[env(safe-area-inset-bottom)]"><span className="h-1 w-[112px] rounded-full bg-[#77717f]" /></div>
       {submit !== null && <SubmitDialog initialZone={submit} initialLevel={spots[submit].level} onClose={() => setSubmit(null)} onCommit={commit} outage={outage} consent={consent} grant={()=>setConsent(true)} />}
     </div>
   </div>
 }
 
-function Auth({register,change,staff,success}:{register:boolean;change:()=>void;staff:()=>void;success:(name:string,created:boolean)=>void}){
- const [name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[show,setShow]=useState(false),[error,setError]=useState('')
- const submit=(e:FormEvent)=>{e.preventDefault();const mail=email.trim().toLowerCase();if(register){if(!/^[^@\s]+@siswa\.um\.edu\.my$/.test(mail)){setError('Use your Siswamail email');return}if(mail==='yeewing@siswa.um.edu.my'){setError('Email already registered');return}if(!name.trim()||!password||password!==confirm){setError('Enter your name and matching passwords');return}success(name.trim(),true)}else{if(!/^[^@\s]+@siswa\.um\.edu\.my$/.test(mail)||password!=='Spot@1234'){setError('Invalid email or password');return}success('Yee Wing',false)}}
- return <section className="pt-8"><h1 className="text-3xl font-extrabold">{register?'Create account':'Welcome back'}</h1><p className="text-muted mt-2">Find your next study spot at FCSIT.</p><form className={panel+' mt-6 p-4 space-y-4'} onSubmit={submit} noValidate>{register&&<label className="block text-sm font-bold">Full name<input className={field} value={name} onChange={e=>setName(e.target.value)} required/></label>}<label className="block text-sm font-bold">Siswamail email<input type="email" className={field} placeholder="name@siswa.um.edu.my" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label className="block text-sm font-bold">Password<input type={show?'text':'password'} className={field} value={password} onChange={e=>setPassword(e.target.value)} required/></label><button type="button" className={secondary} onClick={()=>setShow(v=>!v)}>{show?'Hide':'Show'} password</button>{register&&<label className="block text-sm font-bold">Confirm password<input className={field} type={show?'text':'password'} value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}{error&&<p role="alert" className="text-[#ffa1a8] text-sm">{error}</p>}<button className={primary}>{register?'Register':'Log in'}</button></form><button className={secondary+' mt-4 w-full'} onClick={()=>{setError('');change()}}>{register?'Back to log in':'Create account'}</button>{!register&&<button className={secondary+' mt-3 w-full'} onClick={staff}>Staff login</button>}<p className="mt-4 text-xs text-muted">Prototype only · Demo password: Spot@1234</p></section>
+function Auth({register,change,staff,success,accounts}:{register:boolean;change:()=>void;staff:()=>void;accounts:Accounts;success:(mail:string,name:string,created:boolean,account?:Account)=>void}){
+ const [name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState(''),[show,setShow]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const submit=async(e:FormEvent)=>{e.preventDefault();if(busy)return;setError('');const mail=email.trim().toLowerCase();if(!/^[^@\s]+@siswa\.um\.edu\.my$/.test(mail)){setError(register?'Use your Siswamail email':'Invalid email or password');return}if(register&&(mail===demoEmail||accounts[mail])){setError('Email already registered');return}if(register&&(!name.trim()||!password||password!==confirm)){setError('Enter your name and matching passwords');return}setBusy(true);try{if(register){const salt=crypto.randomUUID(),verifier=await passwordVerifier(password,salt);success(mail,name.trim(),true,{name:name.trim(),salt,verifier,history:[]})}else if(mail===demoEmail&&password==='Spot@1234'){success(mail,'Yee Wing',false)}else{const account=accounts[mail];if(!account||!account.verifier||await passwordVerifier(password,account.salt)!==account.verifier){setError('Invalid email or password');return}success(mail,account.name,false)}}catch{setError('Account storage or verification unavailable. Use localhost or HTTPS.')}finally{setBusy(false)}}
+ return <section className="pt-8"><h1 className="text-3xl font-extrabold">{register?'Create account':'Welcome back'}</h1><p className="text-muted mt-2">Find your next study spot at FCSIT.</p><form className={panel+' mt-6 p-4 space-y-4'} onSubmit={submit} noValidate>{register&&<label className="block text-sm font-bold">Full name<input className={field} value={name} onChange={e=>setName(e.target.value)} required/></label>}<label className="block text-sm font-bold">Siswamail email<input type="email" className={field} placeholder="name@siswa.um.edu.my" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label className="block text-sm font-bold">Password<input type={show?'text':'password'} className={field} value={password} onChange={e=>setPassword(e.target.value)} required/></label><button type="button" className={secondary} onClick={()=>setShow(v=>!v)}>{show?'Hide':'Show'} password</button>{register&&<label className="block text-sm font-bold">Confirm password<input className={field} type={show?'text':'password'} value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}{error&&<p role="alert" className="text-[#ffa1a8] text-sm">{error}</p>}<button className={primary} disabled={busy}>{busy?'Please wait…':register?'Register':'Log in'}</button></form><button disabled={busy} className={secondary+' mt-4 w-full'} onClick={()=>{setError('');setPassword('');setConfirm('');change()}}>{register?'Back to log in':'Create account'}</button>{!register&&<button disabled={busy} className={secondary+' mt-3 w-full'} onClick={staff}>Staff login</button>}<p className="mt-4 text-xs text-muted">Local prototype only. Use fictional details and a demo password, not your real university credentials. Demo: {demoEmail} / Spot@1234.</p></section>
+}
+function StaffLogin({back,success}:{back:()=>void;success:()=>void}){
+ const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[show,setShow]=useState(false),[error,setError]=useState('')
+ const submit=(e:FormEvent)=>{e.preventDefault();if(email.trim().toLowerCase()==='staff-demo@spotfsktm.example'&&password==='Staff@1234'){success()}else setError('Invalid staff email or password')}
+ return <section className="pt-8"><PageTitle title="Staff login" subtitle="FCSIT Management portal" goBack={back}/><form onSubmit={submit} noValidate className={panel+' p-4 space-y-4'}><label className="block text-sm font-bold">Staff email<input className={field} type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="Staff email"/></label><label className="block text-sm font-bold">Password<input className={field} type={show?'text':'password'} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label><button type="button" className={secondary} onClick={()=>setShow(v=>!v)}>{show?'Hide':'Show'} password</button>{error&&<p role="alert" className="text-[#ffa1a8] text-sm">{error}</p>}<button className={primary}>Log in as staff</button></form><p className="mt-4 text-xs text-muted">Prototype demo credentials only: staff-demo@spotfsktm.example / Staff@1234. Do not enter real staff credentials.</p><button className={secondary+' mt-3 w-full'} onClick={back}>Back to student login</button></section>
 }
 function Trends({zone}:{zone:number}){
  const [day,setDay]=useState(0);const hours=Array.from({length:13},(_,i)=>8+i)
